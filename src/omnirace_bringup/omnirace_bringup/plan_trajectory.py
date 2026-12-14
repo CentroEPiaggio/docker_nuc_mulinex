@@ -131,7 +131,8 @@ def plan(waypoints, pass_radius=0.012, heading_tol=0.25, knots_dt=0.06, tau=TAU,
     xs, us = np.array(xs), np.array(us)
     return {'t': np.array(ts), 'x': xs[:, 0], 'y': xs[:, 1], 'theta': xs[:, 2],
             'ux': us[:, 0], 'uy': us[:, 1], 'uw': us[:, 2], 'wp_t': np.array(wp_t),
-            'delay': np.array(DELAY), 'total': t_acc}
+            'delay': np.array(DELAY), 'total': t_acc,
+            'wps': np.array([[w[0], w[1], th_wp[i]] for i, w in enumerate(waypoints)])}   # waypoint poses, heading unwrapped
 
 
 def main():

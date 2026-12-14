@@ -7,7 +7,10 @@ pure delay) plus a small P correction on the pose. Differences from max_speed_no
     feedforward and the correction comes back with the pose (the stop is only after `pose_lost_stop` s);
   - the reference clock starts when the manager reports STARTED (the `activate` of the dashboard), so the
     time of the run is the one of the race; `start_on:=now` starts it at once (no manager);
-  - the reference waits if the robot is far behind it (`wait_err`), it never runs away.
+  - the reference waits if the robot is far behind it (`wait_err`), it never runs away;
+  - every waypoint is checked on the real pose with the reach rule of score.m and a small margin (`gate_pos`, `gate_theta`):
+    if the plan gets there and the robot did not, the clock stops and the robot corrects on that waypoint
+    (a missed waypoint voids the run), then the plan goes on (`gate_timeout` s at most).
 """
 
 import json
@@ -40,9 +43,13 @@ class PlanRun(Node):
         self.declare_parameter('start_on', 'activation')   # 'activation' (manager STARTED) or 'now'
         self.declare_parameter('kp_xy', 4.0)
         self.declare_parameter('kp_theta', 3.0)
-        self.declare_parameter('wait_err', 0.10)           # m: the reference slows down beyond this error
+        self.declare_parameter('wait_err', 0.03)           # m: the reference slows down beyond this error (stays on the path, score.m: 5 cm)
         self.declare_parameter('pose_fresh', 0.08)         # s: older pose = no feedback
         self.declare_parameter('pose_lost_stop', 2.0)      # s: no pose for this long = stop
+        self.declare_parameter('gate_pos', 0.18)           # m (score.m reach: 0.2)
+        self.declare_parameter('gate_theta', 0.28)         # rad (score.m reach: 0.3)
+        self.declare_parameter('gate_margin', 0.4)         # s: late by less than this is not a problem
+        self.declare_parameter('gate_timeout', 3.0)        # s: stop waiting for a waypoint after this
         self.declare_parameter('idle_zero', True)          # zero twist while waiting: the robot controller goes INACTIVE if nobody publishes
         self.declare_parameter('speed_scale', 1.0)         # < 1: same path, slower (commands and clock scaled)
         g = self.get_parameter
@@ -55,7 +62,11 @@ class PlanRun(Node):
         self.start_on, self.kp, self.kpt = g('start_on').value, g('kp_xy').value, g('kp_theta').value
         self.wait_err, self.fresh, self.lost = g('wait_err').value, g('pose_fresh').value, g('pose_lost_stop').value
         self.scale = g('speed_scale').value
+        self.gate_pos, self.gate_theta, self.gate_timeout = g('gate_pos').value, g('gate_theta').value, g('gate_timeout').value
+        self.gate_margin = g('gate_margin').value
         self.idle_zero = g('idle_zero').value
+        self.wp_t, self.wps = d['wp_t'], d['wps']
+        self.gate, self.hold_since = 1, None
         self.state = None
         self.t_ref = None            # plan time; None until the run starts
         self.last = self.get_clock().now()
@@ -81,6 +92,7 @@ class PlanRun(Node):
         self.state = state
         if state == 'STARTED' and self.t_ref is None:
             self.t_ref = 0.0
+            self.gate, self.hold_since = 1, None
             self.last = self.get_clock().now()
             self.get_logger().info('activated: plan started')
         elif state in ('IDLE', 'READY') and self.t_ref is not None and self.start_on == 'activation':
@@ -120,21 +132,52 @@ class PlanRun(Node):
             self.get_logger().warn('no pose: stopping', throttle_duration_sec=2.0)
             self.publish()
             return
+        # waypoint gate: on the real pose, was the next waypoint really passed?
+        holding = False
+        if fresh:
+            while self.gate < len(self.wps):
+                wx, wy, wth = self.wps[self.gate]
+                if math.hypot(wx - p[0], wy - p[1]) < self.gate_pos and abs(math.atan2(math.sin(wth - p[2]), math.cos(wth - p[2]))) < self.gate_theta:
+                    self.gate += 1
+                    self.hold_since = None
+                else:
+                    break
+            if self.gate < len(self.wps) and self.t_ref > self.wp_t[self.gate] + self.gate_margin:
+                self.hold_since = self.hold_since or now
+                if (now - self.hold_since).nanoseconds * 1e-9 < self.gate_timeout:
+                    holding = True
+                else:
+                    self.get_logger().warn(f'waypoint {self.gate} not reached in {self.gate_timeout} s: going on')
+                    self.gate += 1
+                    self.hold_since = None
+        if holding:   # stop the clock and correct on the waypoint, slowly
+            wx, wy, wth = self.wps[self.gate]
+            c, s = math.cos(p[2]), math.sin(p[2])
+            ex, ey = wx - p[0], wy - p[1]
+            eth = math.atan2(math.sin(wth - p[2]), math.cos(wth - p[2]))
+            self.publish(clamp(3.0 * (ex * c + ey * s), 0.3), clamp(3.0 * (-ex * s + ey * c), 0.3), clamp(3.0 * eth, 0.6))
+            self.get_logger().info(f'holding at waypoint {self.gate}: dist {math.hypot(ex, ey):.3f} m, heading error {eth:.3f} rad, plan t {self.t_ref:.2f} wp_t {self.wp_t[self.gate]:.2f}', throttle_duration_sec=1.0)
+            return
         # reference slows down only when the robot is behind it by more than wait_err
         rate = 1.0
         if fresh:
             tr = min(self.t_ref, self.t[-1])
             ex = float(np.interp(tr, self.t, self.x)) - p[0]
             ey = float(np.interp(tr, self.t, self.y)) - p[1]
-            err = math.hypot(ex, ey)
-            rate = max(0.0, min(1.0, 1.0 - (err - self.wait_err) / 0.12))
+            # only the lag ALONG the path stops the clock (robot behind); being ahead or off the line is for the feedback
+            ax = float(np.interp(tr + 0.02, self.t, self.x)) - float(np.interp(max(tr - 0.02, 0.0), self.t, self.x))
+            ay = float(np.interp(tr + 0.02, self.t, self.y)) - float(np.interp(max(tr - 0.02, 0.0), self.t, self.y))
+            an = math.hypot(ax, ay)
+            if an > 1e-3:
+                lag = (ex * ax + ey * ay) / an
+                rate = max(0.0, min(1.0, 1.0 - (lag - self.wait_err) / 0.04))
         self.t_ref += dt * rate * self.scale
         if self.t_ref >= self.total + 0.5:
             self.publish()
             self.get_logger().info('plan finished', once=True)
             return
         # feedforward: command planned `delay` s ahead (robot dead time)
-        ff = [self.scale * float(np.interp(min(self.t_ref + float(self.delay[i]), self.t[-1]), self.t, self.u[i])) for i in range(3)]   # scale < 1: same path, slower
+        ff = [self.scale * rate * float(np.interp(min(self.t_ref + float(self.delay[i]), self.t[-1]), self.t, self.u[i])) for i in range(3)]   # the reference moves at rate * scale, so does the feedforward
         cmd = ff
         if fresh:
             tr = min(self.t_ref, self.t[-1])
