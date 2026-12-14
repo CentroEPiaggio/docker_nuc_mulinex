@@ -5,7 +5,7 @@ Differences from demo_run_node (P controller, 0.1 m / 0.15 rad, slows down near 
   - speed vector scaled to the BOX limit (|vx|, |vy| <= v_max), not a circle: 0.71 m/s on diagonals;
   - waypoints are flown through, never stopped at: switch at pass_tol (score.m: penalty-free within 5 cm,
     reached within 0.2 m / 0.3 rad), so the target keeps its heading margin and nothing is lost near it;
-  - rotation is bang-bang at w_max; translation is slowed only if the rotation would arrive later;
+  - rotation is P with saturation at w_max (full speed beyond 1/rot_gain rad); translation is slowed only if the rotation would arrive later;
   - the last waypoint is approached with a braking ramp v = sqrt(2 a d) (the only deceleration);
   - no pose for more than pose_timeout s (Qualisys lost the body) -> zero twist.
 """
@@ -39,11 +39,13 @@ class MaxSpeedFollower(Node):
         self.declare_parameter('theta_tol', 0.25)    # rad: score.m reach is 0.3
         self.declare_parameter('brake_decel', 1.5)   # m/s^2, only for the last waypoint
         self.declare_parameter('pose_timeout', 0.3)  # s
+        self.declare_parameter('rot_gain', 4.0)      # 1/s: w = rot_gain * error, saturated at w_max (no bang-bang chatter)
         self.declare_parameter('start_index', 0)
         g = self.get_parameter
         self.v_max, self.w_max = g('v_max').value, g('w_max').value
         self.pass_tol, self.theta_tol = g('pass_tol').value, g('theta_tol').value
         self.brake_decel, self.pose_timeout = g('brake_decel').value, g('pose_timeout').value
+        self.rot_gain = g('rot_gain').value
 
         self.waypoints = OFFICIAL_WAYPOINTS
         self.idx = g('start_index').value
@@ -102,8 +104,8 @@ class MaxSpeedFollower(Node):
         c, s = math.cos(th), math.sin(th)
         vx, vy = box_velocity(ex * c + ey * s, -ex * s + ey * c, self.v_max)
         speed = math.hypot(vx, vy)
-        # rotation: full speed, sign toward the target
-        w = math.copysign(self.w_max, eth)
+        # rotation: full speed far from the heading, proportional near it (sign flips at every tick with the robot lag)
+        w = max(-self.w_max, min(self.w_max, self.rot_gain * eth))
         # do not outrun the rotation: arrive not before the heading is within tolerance
         t_rot = max(0.0, abs(eth) - self.theta_tol) / self.w_max
         t_xy = dist / speed if speed > 1e-9 else 0.0
