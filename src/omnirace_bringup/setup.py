@@ -15,6 +15,7 @@ setup(
         (os.path.join('share', package_name, 'launch'), glob('launch/*.py')),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
         (os.path.join('share', package_name, 'worlds'), glob('worlds/*.sdf')),
+        (os.path.join('share', package_name, 'plans'), glob('plans/*.npz')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -27,6 +28,7 @@ setup(
         'console_scripts': [
             'demo_run_node = omnirace_bringup.demo_run_node:main',
             'max_speed_node = omnirace_bringup.max_speed_node:main',
+            'plan_run_node = omnirace_bringup.plan_run_node:main',
             'go_to_start_node = omnirace_bringup.go_to_start_node:main',
         ],
     },
