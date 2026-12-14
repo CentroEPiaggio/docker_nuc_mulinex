@@ -43,6 +43,7 @@ class PlanRun(Node):
         self.declare_parameter('wait_err', 0.10)           # m: the reference slows down beyond this error
         self.declare_parameter('pose_fresh', 0.08)         # s: older pose = no feedback
         self.declare_parameter('pose_lost_stop', 2.0)      # s: no pose for this long = stop
+        self.declare_parameter('idle_zero', True)          # zero twist while waiting: the robot controller goes INACTIVE if nobody publishes
         self.declare_parameter('speed_scale', 1.0)         # < 1: same path, slower (commands and clock scaled)
         g = self.get_parameter
         path = g('plan_file').value or os.path.join(get_package_share_directory('omnirace_bringup'), 'plans', 'official_plan.npz')
@@ -54,6 +55,8 @@ class PlanRun(Node):
         self.start_on, self.kp, self.kpt = g('start_on').value, g('kp_xy').value, g('kp_theta').value
         self.wait_err, self.fresh, self.lost = g('wait_err').value, g('pose_fresh').value, g('pose_lost_stop').value
         self.scale = g('speed_scale').value
+        self.idle_zero = g('idle_zero').value
+        self.state = None
         self.t_ref = None            # plan time; None until the run starts
         self.last = self.get_clock().now()
         self.last_pose = None        # (stamp s, x, y, th)
@@ -75,6 +78,7 @@ class PlanRun(Node):
             state = json.loads(msg.data).get('state')
         except ValueError:
             return
+        self.state = state
         if state == 'STARTED' and self.t_ref is None:
             self.t_ref = 0.0
             self.last = self.get_clock().now()
@@ -104,7 +108,10 @@ class PlanRun(Node):
         dt = (now - self.last).nanoseconds * 1e-9
         self.last = now
         if self.t_ref is None:
-            return                      # not started: leave the topic to the joystick
+            if self.idle_zero:
+                self.publish()
+            self.get_logger().info(f'waiting for activation (manager state: {self.state}; it must be STARTED)', throttle_duration_sec=5.0)
+            return
         p = self.pose()
         fresh = p is not None and p[3] < self.fresh
         if p is not None and p[3] < self.lost:
