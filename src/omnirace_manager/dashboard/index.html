@@ -74,6 +74,10 @@ canvas,#view3d{width:100%;height:100%;display:block;position:absolute;inset:0}
 .board-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 button{font:600 12px var(--mono);color:var(--mute);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
 button:hover{color:var(--fg);border-color:var(--mute)}
+#snaps{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px;max-height:30vh;overflow-y:auto}
+#snaps[hidden]{display:none}
+#snaps .sn{display:flex;align-items:center;gap:6px;font:600 12px var(--mono)}
+#snaps .sn span{flex:1;overflow-wrap:anywhere}
 #rows{display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1;min-height:0}
 .row{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .row .rank{font:800 20px var(--mono);color:var(--mute)}
@@ -117,7 +121,9 @@ footer{padding:0 20px 12px;color:var(--mute);font:12px var(--mono)}
     <div id="overlay"></div>
   </section>
   <aside class="panel board" aria-label="Leaderboard">
-    <div class="board-head"><div class="label">Leaderboard</div><span class="sorts"><button id="sorttotal" class="on" title="Rank by total score">total</button><button id="sorttime" title="Rank by time">time</button><button id="sortpen" title="Rank by penalty points">penalty</button></span><button id="clear" title="Remove all saved runs from this browser">clear</button></div>
+    <div class="board-head"><div class="label">Leaderboard</div><span class="sorts"><button id="sorttotal" class="on" title="Rank by total score">total</button><button id="sorttime" title="Rank by time">time</button><button id="sortpen" title="Rank by penalty points">penalty</button></span><button id="save" title="Save the current leaderboard (kept in this browser and downloaded as a file)">save</button><button id="saved" title="Saved leaderboards: merge, replace, delete, import a file">saved</button><button id="clear" title="Remove all saved runs from this browser">clear</button></div>
+    <div id="snaps" hidden></div>
+    <input id="snapfile" type="file" accept=".json,application/json" hidden>
     <div id="rows"></div>
   </aside>
 </main>
@@ -397,6 +403,65 @@ $('bagcheck').onclick = () => bagCall('check_bag');
 $('stopbtn').onclick = () => { if (confirm('Stop the run now? Only the waypoints reached so far will count.')) bagCall('stop_run'); };
 $('rstbtn').onclick = () => { if (!m_running() || confirm('Abort the current run?')) bagCall('reset_state'); };
 $('bagstop').onclick = () => { if (confirm('Close the rosbag now?')) bagCall('stop_bag'); };
+/* ---------- saved leaderboards ---------- */
+const SNAP = 'omnirace-snapshots';
+const snaps = () => store.read(SNAP, []);
+function addSnapshot(name, runs) { const l = snaps(); l.push({name, at: Date.now(), runs}); store.write(SNAP, l); }
+function renderSnaps() {
+  const box = $('snaps'); box.textContent = '';
+  const l = snaps();
+  if (!l.length) { const d = document.createElement('div'); d.className = 'sn'; d.textContent = 'No saved leaderboards yet.'; box.appendChild(d); }
+  l.forEach((sn, i) => {
+    const row = document.createElement('div'); row.className = 'sn';
+    const t = document.createElement('span'); t.textContent = sn.name + ' (' + sn.runs.length + ' runs)';
+    const mk = (label, title, fn) => { const b = document.createElement('button'); b.textContent = label; b.title = title; b.onclick = fn; return b; };
+    row.append(t,
+      mk('merge', 'Add the runs that are not on the board yet', () => {
+        const have = new Set(board.map((r) => r.id));
+        board = board.concat(sn.runs.filter((r) => !have.has(r.id))).slice(-500); store.write(KEY, board); renderBoard();
+      }),
+      mk('replace', 'Replace the current board with this one', () => {
+        if (!confirm('Replace the current board with "' + sn.name + '"?')) return;
+        board = sn.runs.slice(-500); store.write(KEY, board); renderBoard();
+      }),
+      mk('delete', 'Delete this saved leaderboard', () => {
+        if (!confirm('Delete the saved leaderboard "' + sn.name + '"?')) return;
+        const x = snaps(); x.splice(i, 1); store.write(SNAP, x); renderSnaps();
+      }));
+    box.appendChild(row);
+  });
+  const imp = document.createElement('div'); imp.className = 'sn';
+  const b = document.createElement('button'); b.textContent = 'import file'; b.title = 'Load a leaderboard file saved earlier'; b.onclick = () => $('snapfile').click();
+  imp.appendChild(b); box.appendChild(imp);
+}
+$('save').onclick = () => {
+  if (!board.length) { alert('The leaderboard is empty.'); return; }
+  const d = new Date(), z = (n) => String(n).padStart(2, '0');
+  const def = d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
+  const name = prompt('Name of this saved leaderboard:', def);
+  if (name === null || !name.trim()) return;
+  const runs = JSON.parse(JSON.stringify(board));
+  addSnapshot(name.trim().slice(0, 60), runs);
+  const a = document.createElement('a');   // also a file, in case the browser data is lost
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({name: name.trim(), at: Date.now(), runs}, null, 1)], {type: 'application/json'}));
+  a.download = 'omnirace-leaderboard-' + name.trim().replace(/[^\w.-]+/g, '_') + '.json';
+  a.click(); URL.revokeObjectURL(a.href);
+  if (!$('snaps').hidden) renderSnaps();
+};
+$('saved').onclick = () => { const b = $('snaps'); b.hidden = !b.hidden; if (!b.hidden) renderSnaps(); };
+$('snapfile').onchange = (ev) => {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const j = JSON.parse(rd.result), runs = Array.isArray(j) ? j : j.runs;
+      if (!Array.isArray(runs) || !runs.every((r) => r && typeof r.id === 'string' && Number.isFinite(r.time))) throw new Error('not a leaderboard file');
+      addSnapshot((j.name || f.name.replace(/\.json$/, '')).slice(0, 60), runs); renderSnaps();
+    } catch (e) { alert('Cannot read this file: ' + e.message); }
+  };
+  rd.readAsText(f);
+};
 $('clear').onclick = () => { if (confirm('Remove all saved runs from this browser?')) { lastStarted = null; if (last) store.write('omnirace-cleared', [last.boot, last.run_id].join('|')); board = []; store.write(KEY, board); renderBoard(); } };
 document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } });
 document.fonts.ready.then(() => { dirty = true; });
