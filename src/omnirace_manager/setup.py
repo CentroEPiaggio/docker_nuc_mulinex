@@ -1,3 +1,6 @@
+import os
+from glob import glob
+
 from setuptools import find_packages, setup
 
 package_name = 'omnirace_manager'
@@ -10,8 +13,10 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/' + package_name + '/dashboard', ['dashboard/index.html']),
-        ('share/' + package_name + '/launch', ['launch/omnirace_manager.launch.py']),
+        ('share/' + package_name + '/dashboard', ['dashboard/index.html', 'dashboard/view3d.js']),
+        ('share/' + package_name + '/dashboard/vendor', [f for f in glob('dashboard/vendor/*') if os.path.isfile(f)]),
+        ('share/' + package_name + '/dashboard/vendor/fonts', glob('dashboard/vendor/fonts/*')),
+        ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -27,6 +32,7 @@ setup(
     entry_points={
         'console_scripts': [
             'omnirace_telemetry = omnirace_manager.omnirace_telemetry:main',
+            'check_bag = omnirace_manager.check_bag:main',
         ],
     },
 )

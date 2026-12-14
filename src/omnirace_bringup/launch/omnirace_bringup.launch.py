@@ -33,7 +33,8 @@ BAG_TOPICS = [
     '/state_broadcaster/performance_indexes',
     '/state_broadcaster/transition_event',
     '/tf',
-    '/tf_static'
+    '/tf_static',
+    '/omnirace_telemetry',   # race manager: contains the activation time of the run
 ]
 
 def _save_git_diff(repo_dir: str, out_file: str) -> None:

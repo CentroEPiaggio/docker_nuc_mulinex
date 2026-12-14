@@ -3,7 +3,7 @@
 <package format="3">
   <name>omnirace_manager</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Live race telemetry for Omnirace: score, waypoints, course view and one rosbag per run</description>
   <maintainer email="tolomeig15@todo.todo">tolomeig15</maintainer>
   <license>TODO: License declaration</license>
 
@@ -13,6 +13,10 @@
   <depend>ament_index_python</depend>
   <depend>rclpy</depend>
   <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+  <exec_depend>rosbridge_server</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_default_plugins</exec_depend>
   <depend>tf2_ros</depend>
 
   <test_depend>ament_copyright</test_depend>

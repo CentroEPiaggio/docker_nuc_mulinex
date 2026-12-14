@@ -1,615 +1,405 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Omnirace Telemetry</title>
-    <meta name="description" content="Live telemetry dashboard for the Omnirace challenge">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Space+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/roslib@1/build/roslib.min.js"></script>
-    <style>
-        :root {
-            color-scheme: dark;
-            --bg-base: #060b16;
-            --bg-panel: rgba(10, 17, 31, 0.72);
-            --bg-panel-strong: rgba(6, 11, 20, 0.88);
-            --border-soft: rgba(255, 255, 255, 0.08);
-            --border-strong: rgba(255, 255, 255, 0.14);
-            --accent: #7dd3fc;
-            --accent-amber: #fbbf24;
-        }
-
-        html {
-            scroll-behavior: smooth;
-        }
-
-        body {
-            background:
-                radial-gradient(circle at 12% 12%, rgba(34, 211, 238, 0.18), transparent 26%),
-                radial-gradient(circle at 88% 20%, rgba(251, 191, 36, 0.14), transparent 24%),
-                radial-gradient(circle at 50% 100%, rgba(96, 165, 250, 0.12), transparent 34%),
-                linear-gradient(180deg, #040814 0%, #081120 44%, #050913 100%);
-            font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
-        }
-
-        .glass {
-            background: var(--bg-panel);
-            border: 1px solid var(--border-soft);
-            backdrop-filter: blur(18px);
-            box-shadow: 0 18px 70px rgba(2, 6, 23, 0.4);
-        }
-
-        .glass-strong {
-            background: var(--bg-panel-strong);
-        }
-
-        .mono {
-            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-            letter-spacing: -0.02em;
-        }
-
-        .metric {
-            letter-spacing: -0.05em;
-        }
-
-        .huge-time {
-            font-size: clamp(3.75rem, 10vw, 8rem);
-            line-height: 0.85;
-        }
-
-        .huge-active-time {
-            font-size: clamp(3rem, 8vw, 7rem);
-            line-height: 0.9;
-        }
-
-        .muted-line {
-            position: relative;
-        }
-
-        .muted-line::after {
-            content: '';
-            position: absolute;
-            inset: auto 0 -1px 0;
-            height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.18), transparent);
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omnirace Dashboard</title>
+<!-- Self-contained on purpose: the robot network has no internet, so no CDN, no web fonts. -->
+<style>
+/* Computer Modern (CMU), bundled: no internet on the robot network */
+@font-face{font-family:"CMU Serif";font-weight:500;font-style:normal;font-display:swap;src:url("./vendor/fonts/cmu-serif-500-roman.woff2") format("woff2")}
+@font-face{font-family:"CMU Serif";font-weight:700;font-style:normal;font-display:swap;src:url("./vendor/fonts/cmu-serif-700-roman.woff2") format("woff2")}
+@font-face{font-family:"CMU Typewriter Text";font-weight:500;font-style:normal;font-display:swap;src:url("./vendor/fonts/cmu-typewriter-text-500-roman.woff2") format("woff2")}
+@font-face{font-family:"CMU Typewriter Text";font-weight:700;font-style:normal;font-display:swap;src:url("./vendor/fonts/cmu-typewriter-text-700-roman.woff2") format("woff2")}
+:root{
+  --bg:#eef2f7; --panel:#ffffff; --line:#d7dee9; --fg:#0f172a; --mute:#5b6778;
+  --amber:#b45309; --green:#047857; --blue:#1d4ed8; --red:#b91c1c; --cyan:#0e7490;
+  --sans:"CMU Serif","Latin Modern Roman","Computer Modern",Georgia,serif;
+  --mono:"CMU Typewriter Text","Latin Modern Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:var(--sans)}
+body{display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px 6px}
+h1{margin:0;font-size:clamp(22px,3vw,40px);font-weight:800;letter-spacing:.02em}
+.badge{font:600 13px var(--mono);padding:6px 12px;border-radius:999px;border:1px solid var(--line);color:var(--mute)}
+.badge.ok{color:var(--green);border-color:#a7e3cf;background:#e7f8f1}
+.badge.bad{color:var(--red);border-color:#f0b4b4;background:#fdecec}
+.badge.warn{color:var(--amber);border-color:#f1d28b;background:#fff6e0}
+main{flex:1;display:grid;gap:14px;padding:8px 20px 20px;min-height:0;
+  grid-template-columns:minmax(280px,340px) minmax(0,1fr) minmax(280px,360px);
+  grid-template-areas:"run map board"}
+@media (max-width:1100px){main{grid-template-columns:1fr;grid-template-areas:"run" "map" "board"}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.run{grid-area:run;display:flex;flex-direction:column;gap:14px}
+.map{grid-area:map;position:relative;padding:0;min-height:360px;overflow:hidden}
+.board{grid-area:board;display:flex;flex-direction:column;min-height:0}
+.label{font:600 12px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}
+.team{font-size:clamp(24px,3vw,40px);font-weight:800;color:var(--amber);overflow-wrap:anywhere;line-height:1.1}
+.state{align-self:flex-start;font:800 clamp(18px,2vw,26px) var(--sans);padding:6px 16px;border-radius:999px;border:1px solid var(--line);color:var(--mute)}
+.state.READY{color:var(--amber);border-color:#f1d28b;background:#fff6e0}
+.state.STARTED{color:var(--green);border-color:#a7e3cf;background:#e7f8f1;animation:pulse 1.4s ease-in-out infinite}
+.state.FINISHED{color:var(--blue);border-color:#b7c7f5;background:#eaf0ff}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(4,120,87,.14)}}
+@media (prefers-reduced-motion:reduce){.state.STARTED{animation:none}}
+.bag{font:12px var(--mono);color:var(--mute);overflow-wrap:anywhere;min-height:1.2em}
+.bag b{color:var(--red)}
+.chk{font:12px var(--mono);min-height:1.2em;overflow-wrap:anywhere}.chk.ok{color:var(--green)}.chk.bad{color:var(--red)}
+.bagbtns,.runbtns{display:flex;gap:8px}
+.bagbtns button,.runbtns button{flex:1;font-size:15px;min-height:46px;padding:8px 10px}
+.runbtns .danger{color:var(--red);border-color:#f1b7b7;background:#fdeeee}
+.chk.info{color:var(--mute)}
+button:disabled{opacity:.4;cursor:default}
+.act{border-color:#a7e3cf;color:var(--green);background:#e7f8f1;font-size:17px;font-weight:800;min-height:56px;padding:10px}
+.pend{font:12px var(--mono);color:var(--mute);min-height:1.2em}
+.teamset{display:flex;gap:6px}
+.teamset input{flex:1;min-width:0;font:14px var(--sans);padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#f7f9fc;color:var(--fg)}
+.time{font:800 clamp(44px,4.6vw,84px)/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.time small{font-size:.28em;color:var(--mute);margin-left:.2em}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.val{font:800 clamp(30px,4vw,56px)/1.05 var(--mono);font-variant-numeric:tabular-nums}
+.pair .val{font-size:clamp(26px,2.6vw,42px);white-space:nowrap}
+.board-head{gap:8px;flex-wrap:wrap}
+.val.tot{color:var(--fg)} .val.pen{color:var(--red)} .val.wp{color:var(--green)}
+canvas{cursor:grab;touch-action:none}
+canvas,#view3d{width:100%;height:100%;display:block;position:absolute;inset:0}
+#view3d canvas{position:absolute;inset:0}
+.tabs{position:absolute;right:12px;top:12px;display:flex;gap:6px;z-index:3}
+.sorts{display:flex;gap:6px}
+.sorts button.on,.tabs button.on{color:var(--fg);border-color:var(--fg);background:#f1f5f9}
+#overlay{position:absolute;left:0;right:0;top:12px;text-align:center;pointer-events:none}
+#overlay span{display:inline-block;font:600 14px var(--mono);padding:6px 14px;border-radius:999px;background:#fff6e0;color:var(--amber);border:1px solid #f1d28b}
+.board-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+button{font:600 12px var(--mono);color:var(--mute);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover{color:var(--fg);border-color:var(--mute)}
+#rows{display:flex;flex-direction:column;gap:8px;overflow:auto}
+.row{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.row .rank{font:800 20px var(--mono);color:var(--mute)}
+.row:nth-child(1) .rank{color:#ca8a04}.row:nth-child(2) .rank{color:#64748b}.row:nth-child(3) .rank{color:#b45309}
+.row .name{font-weight:700;overflow-wrap:anywhere}
+.row .meta{font:12px var(--mono);color:var(--mute)}
+.row .t{font:800 22px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.row .p{font:12px var(--mono);color:var(--mute);text-align:right}
+.empty{color:var(--mute);font:14px var(--sans);padding:10px 2px}
+footer{padding:0 20px 12px;color:var(--mute);font:12px var(--mono)}
+</style>
 </head>
-<body class="relative min-h-screen overflow-x-hidden text-white">
-    <div class="pointer-events-none fixed inset-0 overflow-hidden">
-        <div class="absolute -left-24 top-0 h-80 w-80 rounded-full bg-cyan-400/12 blur-3xl"></div>
-        <div class="absolute right-0 top-14 h-96 w-96 rounded-full bg-amber-400/10 blur-3xl"></div>
-        <div class="absolute bottom-0 left-1/2 h-[28rem] w-[28rem] -translate-x-1/2 rounded-full bg-sky-500/10 blur-3xl"></div>
+<body>
+<header>
+  <h1>Omnirace</h1>
+  <span id="conn" class="badge warn">connecting…</span>
+</header>
+<main>
+  <section class="panel run" aria-label="Current run">
+    <div class="label">Current run</div>
+    <div id="team" class="team">Waiting for telemetry</div>
+    <div class="teamset"><input id="teamin" maxlength="60" placeholder="team name" aria-label="Team name"><button id="teamset">set</button></div>
+    <div id="state" class="state">IDLE</div>
+    <div id="bag" class="bag"></div>
+    <div class="bagbtns" id="bagbtns" hidden><button id="bagstart">start bag</button><button id="bagstop">stop bag</button><button id="bagcheck" title="Check the last bag again (it is checked automatically when it is closed)">check bag</button></div>
+    <div class="runbtns" id="runbtns" hidden><button id="stopbtn" class="danger" title="End the run now: only the waypoints reached so far count">stop run</button><button id="rstbtn" class="danger" title="Abort the current run and go back to IDLE (the bag is not touched)">reset run</button></div>
+    <div id="chk" class="chk"></div>
+    <button id="actbtn" class="act" hidden>activate &amp; start run</button>
+    <div><div class="label">Time score</div><div id="time" class="time">0.00<small>s</small></div></div>
+    <div class="pair">
+      <div><div class="label">Penalty score</div><div id="pen" class="val pen">0<small style="font-size:.4em;color:var(--mute)"> pts</small></div></div>
+      <div><div class="label">Total score</div><div id="tot" class="val tot">&ndash;<small style="font-size:.4em;color:var(--mute)"> s</small></div></div>
     </div>
+    <div id="pend" class="pend"></div>
+    <div><div class="label">Waypoint</div><div id="wp" class="val wp">0/32</div></div>
+  </section>
+  <section class="panel map" aria-label="Course">
+    <canvas id="map"></canvas>
+    <div id="view3d" hidden></div>
+    <div class="tabs"><button id="b2d" class="on">2D</button><button id="b3d">3D</button></div>
+    <div id="overlay"></div>
+  </section>
+  <aside class="panel board" aria-label="Leaderboard">
+    <div class="board-head"><div class="label">Leaderboard</div><span class="sorts"><button id="sorttotal" class="on" title="Rank by total score">total</button><button id="sorttime" title="Rank by time">time</button><button id="sortpen" title="Rank by penalty points">penalty</button></span><button id="clear" title="Remove all saved runs from this browser">clear</button></div>
+    <div id="rows"></div>
+  </aside>
+</main>
+<footer>F: full screen &middot; time stops at the last waypoint &middot; penalty is added up at the end: floor(min error in cm &minus; 5) per waypoint, as in score.m &middot; total = time + <span id="kpen">1</span> s per penalty point</footer>
 
-    <main class="relative z-10 mx-auto flex min-h-screen w-full max-w-[1800px] flex-col gap-6 px-4 py-4 sm:px-6 lg:px-8">
-        <header class="muted-line flex flex-col gap-4 pb-5 lg:flex-row lg:items-end lg:justify-between">
-            <div class="space-y-2">
-                <p class="text-xs uppercase tracking-[0.38em] text-slate-400">Live telemetry</p>
-                <h1 class="text-4xl font-black tracking-tight text-white sm:text-5xl lg:text-6xl">Omnirace Dashboard</h1>
-            </div>
-            <div class="flex flex-wrap gap-3">
-                <div id="connection-status" class="rounded-full border border-red-500/30 bg-red-950/80 px-4 py-2 text-sm font-semibold text-red-300">
-                    DISCONNECTED
-                </div>
-                <div id="topic-status" class="rounded-full border border-white/10 bg-slate-900/80 px-4 py-2 text-sm font-semibold text-slate-300">
-                    /omnirace_telemetry
-                </div>
-            </div>
-        </header>
+<script>
+'use strict';
+/* Settings. Total score = time + PENALTY_SECONDS * penalty points (seconds per point: set it to the rule of the race). */
+const CFG = {topic: '/omnirace_telemetry', rows: 8, PENALTY_SECONDS: 1, staleMs: 2000, trailStep: 0.02, trailMax: 8000};
+const MONO = '"CMU Typewriter Text",monospace';   // canvas text
+const KEY = 'omnirace-board-v2';
+const ROS_URL = 'ws://' + (new URLSearchParams(location.search).get('ros') || ((location.hostname || 'localhost') + ':9091'));
+const $ = (id) => document.getElementById(id);
 
-        <div class="grid flex-1 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(320px,0.8fr)]">
-            <section class="grid gap-6">
-                <section class="glass rounded-[2rem] p-6 sm:p-8">
-                    <div class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-                        <div class="space-y-3 min-w-0">
-                            <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Current run</p>
-                            <div id="ui-team" class="text-4xl font-black tracking-tight text-amber-300 break-words sm:text-5xl lg:text-6xl">Waiting for telemetry</div>
-                            <div class="flex flex-wrap items-center gap-3 text-sm text-slate-300">
-                                <span id="ui-run-source" class="rounded-full border border-white/10 bg-white/5 px-3 py-1 mono">No run source yet</span>
-                                <span id="ui-run-topic" class="rounded-full border border-white/10 bg-white/5 px-3 py-1 mono">/omnirace_telemetry</span>
-                            </div>
-                        </div>
-                        <div class="rounded-2xl border border-sky-500/20 bg-sky-500/10 px-5 py-4 text-right">
-                            <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Race state</p>
-                            <div id="ui-status" class="mt-1 text-3xl font-black text-sky-300 sm:text-4xl">IDLE</div>
-                        </div>
-                    </div>
+const store = {
+  read(k, f) { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch (e) { return f; } },
+  write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode: board lives in memory only */ } },
+};
 
-                    <div class="mt-8 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)]">
-                        <div class="rounded-[1.75rem] border border-white/10 bg-white/5 p-6 sm:p-7">
-                            <p class="mb-2 text-xs uppercase tracking-[0.35em] text-slate-400">Elapsed time</p>
-                            <div id="ui-time" class="metric huge-time mono font-black tabular-nums tracking-tight text-white">0.00</div>
-                        </div>
-                        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-                            <div class="rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
-                                <p class="mb-2 text-xs uppercase tracking-[0.35em] text-slate-400">Penalties</p>
-                                <div class="metric mono text-4xl font-black tabular-nums leading-none text-rose-400 sm:text-5xl xl:text-6xl">
-                                    <span id="ui-penalties">0.00</span><span class="ml-2 text-2xl text-slate-400 xl:text-3xl">cm</span>
-                                </div>
-                            </div>
-                            <div class="rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
-                                <p class="mb-2 text-xs uppercase tracking-[0.35em] text-slate-400">Waypoint</p>
-                                <div class="metric mono text-4xl font-black tabular-nums text-emerald-300 sm:text-5xl">
-                                    <span id="ui-wp">0</span><span class="text-slate-500">/</span><span id="ui-total-wp">0</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+let last = null, lastAt = 0, connected = false;
+let trail = [], board = store.read(KEY, []);
+let dirty = true;
 
-                <section class="glass rounded-[2rem] p-6 sm:p-8">
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Active run</p>
-                            <h2 id="ui-active-run-title" class="mt-2 text-2xl font-bold text-white">No active run yet</h2>
-                        </div>
-                        <div id="ui-active-run-state" class="rounded-full border border-white/10 bg-white/5 px-4 py-2 mono text-sm text-slate-300">IDLE</div>
-                    </div>
+const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const compact = (s) => String(s || 'unknown').split(',').map((p) => p.trim().replace(/^\/+/, '')).join(', ');
 
-                    <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                        <div class="rounded-[1.75rem] border border-white/10 bg-slate-950/60 p-6">
-                            <p class="mb-2 text-xs uppercase tracking-[0.35em] text-slate-400">Run time</p>
-                            <div id="ui-active-run-time" class="huge-active-time mono font-black text-white">0.00s</div>
-                        </div>
-                        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                            <div class="rounded-[1.75rem] border border-white/10 bg-slate-950/60 p-6">
-                                <p class="mb-2 text-xs uppercase tracking-[0.35em] text-slate-400">Penalty</p>
-                                <div id="ui-active-run-penalties" class="mono text-4xl font-black leading-none text-rose-300 sm:text-5xl">0.00 cm</div>
-                            </div>
-                            <div class="rounded-[1.75rem] border border-white/10 bg-slate-950/60 p-6">
-                                <p class="mb-2 text-xs uppercase tracking-[0.35em] text-slate-400">Waypoints</p>
-                                <div id="ui-active-run-waypoints" class="mono text-4xl font-black leading-none text-emerald-300 sm:text-5xl">0/0</div>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-            </section>
+/* ---------- leaderboard ---------- */
+const pts = (r) => r.pen + (r.manual || 0);   // automatic penalty + points added by hand
+const score = (r) => r.time + CFG.PENALTY_SECONDS * pts(r);
+function archive(m) {
+  // The last waypoint keeps being scored while FINISHED, so the same run is updated in place.
+  const id = [m.boot, m.run_id].join('|');
+  const e = {id, team: compact(m.team_name), time: num(m.elapsed_time, 0), pen: num(m.penalties, 0),
+             wp: num(m.reached, 0), total: num(m.total_wp, 0), at: Date.now()};
+  if (id === store.read('omnirace-cleared', '')) return;   // cleared while this run was still FINISHED
+  const old = board.find((r) => r.id === id);
+  if (old) { old.pen = e.pen; old.time = e.time; if (!old.renamed) old.team = e.team; } else board.push(e);
+  board = board.slice(0, 50);
+  store.write(KEY, board);
+}
+let sortBy = store.read('omnirace-sort', 'total');   // 'total', 'time' or 'pen'
+function sortBoard() {
+  const by = {total: (a, b) => score(a) - score(b) || pts(a) - pts(b), time: (a, b) => a.time - b.time || pts(a) - pts(b), pen: (a, b) => pts(a) - pts(b) || a.time - b.time};
+  const full = (r) => (r.wp === r.total ? 0 : 1);   // runs that did not reach every waypoint rank below complete ones
+  board.sort((a, b) => full(a) - full(b) || (by[sortBy] || by.total)(a, b) || b.at - a.at);
+}
+function renderBoard() {
+  sortBoard();
+  for (const k of ['total', 'time', 'pen']) $('sort' + k).classList.toggle('on', sortBy === k);
+  const box = $('rows');
+  box.textContent = '';
+  if (!board.length) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = 'No finished runs yet.';
+    box.appendChild(d);
+    return;
+  }
+  board.slice(0, CFG.rows).forEach((r, i) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const rank = document.createElement('div'); rank.className = 'rank'; rank.textContent = String(i + 1);
+    const mid = document.createElement('div');
+    const name = document.createElement('div'); name.className = 'name'; name.textContent = r.team;
+    name.title = 'Click to rename this team'; name.style.cursor = 'pointer';
+    name.onclick = () => {
+      const v = prompt('New team name:', r.team);
+      if (v === null || !v.trim()) return;
+      r.team = v.trim().slice(0, 60); r.renamed = true; store.write(KEY, board); renderBoard();
+    };
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.textContent = r.wp + '/' + r.total + ' waypoints · ' + new Date(r.at).toLocaleTimeString();
+    mid.append(name, meta);
+    const right = document.createElement('div');
+    const t = document.createElement('div'); t.className = 't'; t.textContent = r.wp === r.total ? score(r).toFixed(2) + ' s' : 'void run';   // a missed waypoint voids the run
+    const p = document.createElement('div'); p.className = 'p'; p.textContent = r.time.toFixed(2) + ' s + ' + pts(r) + ' pts' + (r.manual ? ' (' + (r.manual > 0 ? '+' : '') + r.manual + ' manual)' : '');
+    p.title = 'Click to add or remove penalty points by hand'; p.style.cursor = 'pointer';
+    p.onclick = () => {
+      const v = prompt('Penalty points to add (negative to remove) for ' + r.team + ':', String(r.manual || 0));
+      if (v === null || !Number.isFinite(Number(v))) return;
+      r.manual = Math.round(Number(v)); store.write(KEY, board); renderBoard();
+    };
+    right.append(t, p);
+    row.append(rank, mid, right);
+    box.appendChild(row);
+  });
+}
 
-            <aside class="grid content-start gap-6">
-                <section class="glass rounded-[2rem] p-6">
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Leaderboard</p>
-                            <h2 class="mt-2 text-2xl font-bold text-white">Saved runs</h2>
-                        </div>
-                        <div id="ui-leaderboard-count" class="rounded-full border border-white/10 bg-white/5 px-4 py-2 mono text-sm text-slate-300">0 runs</div>
-                    </div>
-                    <div id="ui-leaderboard" class="mt-5 space-y-3"></div>
-                </section>
-            </aside>
-        </div>
-    </main>
+/* ---------- telemetry ---------- */
+function onTelemetry(m) {
+  last = m; lastAt = Date.now();
+  if (m.state === 'IDLE' || m.state === 'READY') trail = [];
+  if (m.state === 'STARTED' && m.pose) {
+    const p = trail[trail.length - 1];
+    if (!p || Math.hypot(m.pose.x - p[0], m.pose.y - p[1]) >= CFG.trailStep) {
+      trail.push([m.pose.x, m.pose.y]);
+      if (trail.length > CFG.trailMax) trail.shift();
+    }
+  }
+  if (m.state === 'FINISHED' && m.penalties !== null && m.penalties !== undefined) { archive(m); renderBoard(); }
+  renderRun();
+  dirty = true;
+}
+function renderRun() {
+  const m = last;
+  $('team').textContent = m ? compact(m.team_name) : 'Waiting for telemetry';
+  const st = $('state'); st.textContent = m ? m.state : 'IDLE'; st.className = 'state ' + (m ? m.state : '');
+  $('time').firstChild.nodeValue = m ? num(m.elapsed_time, 0).toFixed(2) : '0.00';
+  // Penalty is summed only at the end of the run (null until then)
+  const pen = m && m.penalties !== null && m.penalties !== undefined ? String(num(m.penalties, 0)) : '\u2013';
+  $('pen').firstChild.nodeValue = pen;
+  $('tot').firstChild.nodeValue = pen === '\u2013' ? '\u2013' : (num(m.reached, 0) < num(m.total_wp, 0) ? 'void' : (num(m.elapsed_time, 0) + CFG.PENALTY_SECONDS * num(m.penalties, 0)).toFixed(2));
+  $('pend').textContent = m && m.state === 'STARTED' ? 'added up at the end' : m && m.state === 'FINISHED' && pen === '\u2013' ? 'scoring last waypoint\u2026' : '';
+  const bag = $('bag'); bag.textContent = '';
+  if (m && m.recording) { const b = document.createElement('b'); b.textContent = '\u25cf REC'; bag.append(b); }
+  $('bagbtns').hidden = !connected; $('runbtns').hidden = !connected;
+  $('stopbtn').disabled = !(m && m.state === 'STARTED');
+  $('bagstart').disabled = !!(m && m.recording);
+  $('bagstop').disabled = !(m && m.recording);
+  $('bagcheck').disabled = !(m && m.last_bag && !m.recording && !m.checking);
+  // the check of the bag that is on screen only; ok: true = agrees with the live score, false = differs, null = nothing to compare
+  const chk = $('chk'), c = m && m.check && m.check.bag === m.last_bag ? m.check : null;
+  if (m && m.checking) { chk.textContent = 'checking the bag\u2026'; chk.className = 'chk info'; }
+  else if (c) { chk.textContent = (c.ok === true ? '\u2714 ' : c.ok === false ? '\u2716 ' : '\u24d8 ') + c.summary; chk.className = 'chk ' + (c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'info'); }
+  else { chk.textContent = ''; chk.className = 'chk'; }
+  $('actbtn').hidden = !(connected && m && (m.state === 'IDLE' || m.state === 'READY') && m.start_mode === 'activate');
+  if (m && m.recording) {}
+  else if (m && m.last_bag) bag.textContent = 'bag: ' + m.last_bag;
+  $('wp').textContent = m ? num(m.current_wp, 0) + '/' + num(m.total_wp, 0) : '0/0';
+  const ov = $('overlay'); ov.textContent = '';
+  const say = (t) => { const s = document.createElement('span'); s.textContent = t; ov.appendChild(s); };
+  if (!connected) say('Not connected to rosbridge (' + ROS_URL + ')');
+  else if (!m) say('Connected, waiting for /omnirace_telemetry');
+  else if (!m.tf_ok) say('No pose: no valid TF world → base_link (robot not tracked by Qualisys?)');
+}
 
-    <script>
-        const telemetryTopics = ['/omnirace_telemetry', '/race_telemetry'];
-        const STORAGE_KEYS = {
-            leaderboard: 'omnirace-dashboard-leaderboard-v1',
-            activeRun: 'omnirace-dashboard-active-run-v1',
-        };
-        const MAX_LEADERBOARD_ROWS = 8;
-        const ros = new ROSLIB.Ros({
-            url: 'ws://localhost:9091'
-        });
+/* ---------- connection (rosbridge protocol, plain WebSocket) ---------- */
+let retry = 1000, sock = null;
+function sendTeam() {
+  const v = $('teamin').value.trim();
+  if (sock && connected) sock.send(JSON.stringify({op: 'publish', topic: '/omnirace_telemetry/set_team', msg: {data: v}}));
+}
+$('teamset').onclick = sendTeam;
+$('teamin').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendTeam(); });
+function setConn(text, cls) { const c = $('conn'); c.textContent = text; c.className = 'badge ' + cls; }
+function connect() {
+  let ws;
+  try { ws = new WebSocket(ROS_URL); } catch (e) { setTimeout(connect, retry); return; }
+  sock = ws;
+  ws.onopen = () => {
+    connected = true; retry = 1000; setConn('connected', 'ok'); renderRun();
+    ws.send(JSON.stringify({op: 'advertise', topic: '/omnirace_telemetry/set_team', type: 'std_msgs/String'}));
+    ws.send(JSON.stringify({op: 'subscribe', topic: CFG.topic, type: 'std_msgs/String', queue_length: 1}));
+  };
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.op === 'publish' && m.topic === CFG.topic) onTelemetry(JSON.parse(m.msg.data));
+      else if (m.op === 'service_response' && (!m.result || (m.values && m.values.success === false))) alert((m.values && m.values.message) || 'service call failed');
+    } catch (e) { console.warn('bad message', e); }
+  };
+  ws.onclose = () => { connected = false; setConn('disconnected', 'bad'); renderRun(); setTimeout(connect, retry); retry = Math.min(retry * 2, 8000); };
+  ws.onerror = () => ws.close();
+}
+setInterval(() => {
+  if (connected && last && Date.now() - lastAt > CFG.staleMs) setConn('no data', 'warn');
+  else if (connected) setConn('connected', 'ok');
+}, 500);
 
-        const runtime = {
-            leaderboard: loadStoredRuns(),
-            activeRun: loadStoredActiveRun(),
-            currentState: null,
-            archivedRunIds: new Set(loadStoredRuns().map((run) => run.id).filter(Boolean)),
-        };
+/* ---------- course ---------- */
+const view = {k: 1, x: 0, y: 0};                  // 2D zoom and pan; double click resets
+const FALLBACK = [[0, 0, 0], [3.6, 2.1, 0]];
+function draw() {
+  const cv = $('map'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const wps = last && last.waypoints && last.waypoints.length ? last.waypoints : FALLBACK;
+  const xs = wps.map((w) => w[0]).concat([0]), ys = wps.map((w) => w[1]).concat([0]);
+  const pad = 0.45, minx = Math.min(...xs) - pad, maxx = Math.max(...xs) + pad, miny = Math.min(...ys) - pad, maxy = Math.max(...ys) + pad;
+  const m = 18, s0 = Math.min((W - 2 * m) / (maxx - minx), (H - 2 * m) / (maxy - miny));
+  const ox = (W - s0 * (maxx - minx)) / 2, oy = (H - s0 * (maxy - miny)) / 2;
+  const X = (x) => view.x + view.k * (ox + (x - minx) * s0), Y = (y) => view.y + view.k * (oy + (maxy - y) * s0);   // x right, y up
+  const s = s0 * view.k;                          // pixels per metre
 
-        function setStatus(text, connected) {
-            const statusBadge = document.getElementById('connection-status');
-            if (connected) {
-                statusBadge.classList.remove('bg-red-950/80', 'text-red-300', 'border-red-500/30');
-                statusBadge.classList.add('bg-emerald-950/80', 'text-emerald-300', 'border-emerald-500/30');
-            } else {
-                statusBadge.classList.remove('bg-emerald-950/80', 'text-emerald-300', 'border-emerald-500/30');
-                statusBadge.classList.add('bg-red-950/80', 'text-red-300', 'border-red-500/30');
-            }
-            statusBadge.innerText = text;
-        }
+  g.lineWidth = 1; g.font = '12px '+MONO+''; g.fillStyle = '#7a8799'; g.strokeStyle = '#e4e9f1';
+  for (let x = Math.ceil(minx * 2) / 2; x <= maxx; x += 0.5) { g.beginPath(); g.moveTo(X(x), Y(miny)); g.lineTo(X(x), Y(maxy)); g.stroke(); if (Number.isInteger(x)) g.fillText(x + ' m', X(x) + 3, Y(miny) - 4); }
+  for (let y = Math.ceil(miny * 2) / 2; y <= maxy; y += 0.5) { g.beginPath(); g.moveTo(X(minx), Y(y)); g.lineTo(X(maxx), Y(y)); g.stroke(); if (Number.isInteger(y)) g.fillText(y + ' m', X(minx) + 4, Y(y) - 3); }
 
-        function safeNumber(value, fallback) {
-            const number = Number(value);
-            return Number.isFinite(number) ? number : fallback;
-        }
+  g.strokeStyle = '#b9c4d3'; g.lineWidth = 1.5; g.beginPath();
+  wps.forEach((w, i) => (i ? g.lineTo(X(w[0]), Y(w[1])) : g.moveTo(X(w[0]), Y(w[1])))); g.stroke();
 
-        function storageRead(key, fallback) {
-            try {
-                const stored = localStorage.getItem(key);
-                if (stored === null) {
-                    return fallback;
-                }
-                return JSON.parse(stored);
-            } catch (error) {
-                console.warn('Unable to read dashboard storage:', key, error);
-                return fallback;
-            }
-        }
+  const reached = last ? num(last.reached, 0) : 0, running = last && last.state === 'STARTED';
+  const groups = new Map();                       // waypoints on the same spot (e.g. 1 and 17) share one label
+  wps.forEach((w, i) => { const k = w[0].toFixed(2) + ',' + w[1].toFixed(2); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
+  wps.forEach((w, i) => {
+    const done = i < reached, cur = running && i === reached;
+    const px = X(w[0]), py = Y(w[1]), rad = cur ? 6 : 4;
+    if (cur) {                                    // the 0.2 m tolerance of score.m, only where it matters now
+      g.strokeStyle = '#d97706'; g.lineWidth = 2; g.setLineDash([4, 4]);
+      g.beginPath(); g.arc(px, py, 0.2 * s, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+    }
+    g.fillStyle = done ? '#10b981' : cur ? '#f59e0b' : '#94a3b8';
+    g.beginPath(); g.arc(px, py, rad, 0, 2 * Math.PI); g.fill();
+    g.strokeStyle = done ? '#059669' : '#8493a8'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, py); g.lineTo(X(w[0] + Math.cos(w[2]) * 0.09), Y(w[1] + Math.sin(w[2]) * 0.09)); g.stroke();
+  });
+  groups.forEach((ids) => {                       // numbers sit above-right of the dot, away from the heading ticks
+    const w = wps[ids[0]], cur = running && ids.includes(reached), done = ids.every((j) => j < reached);
+    g.font = '700 ' + (cur ? 17 : 13) + 'px '+MONO+''; g.textAlign = 'left'; g.textBaseline = 'bottom';
+    g.fillStyle = cur ? '#b45309' : done ? '#047857' : '#334155';
+    g.fillText(ids.map((j) => j + 1).join('/'), X(w[0]) + 6, Y(w[1]) - 5);
+  });
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#0f172a'; g.font = '700 11px '+MONO+''; g.fillText('START', X(0) + 8, Y(0) + 4);
+  g.strokeStyle = '#0f172a'; g.lineWidth = 2; g.beginPath(); g.arc(X(0), Y(0), 4, 0, 2 * Math.PI); g.stroke();
 
-        function storageWrite(key, value) {
-            try {
-                localStorage.setItem(key, JSON.stringify(value));
-            } catch (error) {
-                console.warn('Unable to persist dashboard storage:', key, error);
-            }
-        }
+  if (trail.length > 1) {
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    for (let k = 1; k < trail.length; k++) {                       // older parts fade out
+      g.strokeStyle = 'rgba(8,145,178,' + (0.15 + 0.85 * k / trail.length).toFixed(3) + ')'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(X(trail[k - 1][0]), Y(trail[k - 1][1])); g.lineTo(X(trail[k][0]), Y(trail[k][1])); g.stroke();
+    }
+  }
+  if (last && last.pose) {
+    const p = last.pose, c = Math.cos(p.yaw), sn = Math.sin(p.yaw), L = Math.max(10, 0.13 * s);
+    const pt = (fx, fy) => [X(p.x) + (fx * c - fy * sn) * L, Y(p.y) - (fx * sn + fy * c) * L];   // body to screen (y flipped)
+    const a = pt(1.1, 0), b = pt(-0.8, 0.7), d = pt(-0.8, -0.7);
+    g.fillStyle = '#0891b2'; g.strokeStyle = '#0b4f63'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(d[0], d[1]); g.closePath(); g.fill(); g.stroke();
+  }
+}
+function frame() { if (dirty) { dirty = false; draw(); } requestAnimationFrame(frame); }
+new ResizeObserver(() => { dirty = true; }).observe($('map'));
+(() => {
+  const cv = $('map'); let drag = null;
+  cv.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    const k = Math.min(8, Math.max(1, view.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15))), f = k / view.k;
+    view.x = px - (px - view.x) * f; view.y = py - (py - view.y) * f; view.k = k;
+    if (k === 1) { view.x = 0; view.y = 0; }
+    dirty = true;
+  }, {passive: false});
+  cv.addEventListener('pointerdown', (e) => { drag = [e.clientX - view.x, e.clientY - view.y]; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => { if (drag) { view.x = e.clientX - drag[0]; view.y = e.clientY - drag[1]; dirty = true; } });
+  cv.addEventListener('pointerup', () => { drag = null; });
+  cv.addEventListener('dblclick', () => { view.k = 1; view.x = 0; view.y = 0; dirty = true; });
+})();
 
-        function loadStoredRuns() {
-            const runs = storageRead(STORAGE_KEYS.leaderboard, []);
-            return Array.isArray(runs) ? runs : [];
-        }
+/* ---------- 2D / 3D switch ---------- */
+window.OMNI = {state: () => ({last, trail}), setMode(m) {
+  const three = m === '3d';
+  $('map').hidden = three; $('view3d').hidden = !three;
+  $('b2d').classList.toggle('on', !three); $('b3d').classList.toggle('on', three);
+  store.write('omnirace-view', m); dirty = true; window.dispatchEvent(new Event('resize'));
+}};
+$('b2d').onclick = () => OMNI.setMode('2d');
+$('b3d').onclick = () => OMNI.setMode('3d');
 
-        function loadStoredActiveRun() {
-            const run = storageRead(STORAGE_KEYS.activeRun, null);
-            return run && typeof run === 'object' ? run : null;
-        }
-
-        function persistLeaderboard() {
-            storageWrite(STORAGE_KEYS.leaderboard, runtime.leaderboard);
-        }
-
-        function persistActiveRun() {
-            storageWrite(STORAGE_KEYS.activeRun, runtime.activeRun);
-        }
-
-        function normalizeText(value, fallback) {
-            const text = String(value ?? '').trim();
-            return text.length > 0 ? text : fallback;
-        }
-
-        function compactSourceName(sourceName) {
-            const source = normalizeText(sourceName, 'Unknown');
-            if (source.startsWith('multiple:')) {
-                return source;
-            }
-            return source.replace(/^\/+/, '') || 'Unknown';
-        }
-
-        function buildRunName(state) {
-            const sourceName = compactSourceName(state.cmd_source_node ?? state.cmd_source ?? 'Unknown');
-            if (sourceName !== 'Unknown') {
-                return sourceName;
-            }
-            return normalizeText(state.team_name, 'Unnamed run');
-        }
-
-        function buildRunLabel(state) {
-            const teamName = normalizeText(state.team_name, 'Unknown team');
-            const sourceName = compactSourceName(state.cmd_source_node ?? state.cmd_source ?? 'Unknown');
-            if (sourceName === 'Unknown') {
-                return teamName;
-            }
-            if (teamName === sourceName) {
-                return sourceName;
-            }
-            return `${teamName} · ${sourceName}`;
-        }
-
-        function buildRunId() {
-            if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-                return crypto.randomUUID();
-            }
-            return `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-        }
-
-        function formatDateTime(timestamp) {
-            if (!timestamp) {
-                return '--';
-            }
-
-            try {
-                return new Intl.DateTimeFormat(undefined, {
-                    dateStyle: 'short',
-                    timeStyle: 'short',
-                }).format(new Date(timestamp));
-            } catch (error) {
-                return new Date(timestamp).toLocaleString();
-            }
-        }
-
-        function formatRunDuration(value) {
-            return `${safeNumber(value, 0).toFixed(2)}s`;
-        }
-
-        function formatPenalty(value) {
-            return `${safeNumber(value, 0).toFixed(2)} cm`;
-        }
-
-        function formatWaypoint(current, total) {
-            return `${safeNumber(current, 0)}/${safeNumber(total, 0)}`;
-        }
-
-        function parseTelemetry(message) {
-            if (!message || typeof message.data !== 'string') {
-                return null;
-            }
-
-            try {
-                const parsed = JSON.parse(message.data);
-                return {
-                    team_name: normalizeText(parsed.team_name, 'UNKNOWN'),
-                    cmd_source: normalizeText(parsed.cmd_source, 'Unknown'),
-                    cmd_source_topic: normalizeText(parsed.cmd_source_topic, '/omnirace_telemetry'),
-                    elapsed_time: safeNumber(parsed.elapsed_time, 0),
-                    current_wp: safeNumber(parsed.current_wp, 0),
-                    total_wp: safeNumber(parsed.total_wp, 0),
-                    penalties: safeNumber(parsed.penalties, 0),
-                    status: normalizeText(parsed.status ?? parsed.state, 'UNKNOWN').toUpperCase(),
-                    cmd_vel: {
-                        vx: safeNumber(parsed.cmd_vel?.vx, 0),
-                        vy: safeNumber(parsed.cmd_vel?.vy, 0),
-                        wz: safeNumber(parsed.cmd_vel?.wz, 0),
-                    },
-                    raw: parsed,
-                };
-            } catch (error) {
-                console.warn('Failed to parse telemetry payload:', error, message.data);
-                return null;
-            }
-        }
-
-        function topicColorClass(status) {
-            switch (status) {
-                case 'READY':
-                    return 'border-emerald-500/30 bg-emerald-950/70 text-emerald-300';
-                case 'STARTED':
-                    return 'border-sky-500/30 bg-sky-950/70 text-sky-300';
-                case 'FINISHED':
-                    return 'border-amber-500/30 bg-amber-950/70 text-amber-300';
-                default:
-                    return 'border-white/10 bg-slate-950/60 text-slate-300';
-            }
-        }
-
-        function updateStatusBadge(text, status) {
-            const badge = document.getElementById('ui-status');
-            badge.innerText = text;
-            badge.className = `mt-1 text-3xl font-black sm:text-4xl rounded-full border px-4 py-2 inline-flex ${topicColorClass(status)}`;
-        }
-
-        function createActiveRun(state, topicName) {
-            return {
-                id: buildRunId(),
-                run_name: buildRunName(state),
-                display_name: buildRunLabel(state),
-                team_name: normalizeText(state.team_name, 'UNKNOWN'),
-                cmd_source: compactSourceName(state.cmd_source ?? state.cmd_source_node ?? 'Unknown'),
-                cmd_source_topic: normalizeText(state.cmd_source_topic, topicName),
-                topic_name: topicName,
-                status: state.status,
-                elapsed_time: state.elapsed_time,
-                penalties: state.penalties,
-                current_wp: state.current_wp,
-                total_wp: state.total_wp,
-                started_at: Date.now(),
-                updated_at: Date.now(),
-                completed_at: state.status === 'FINISHED' ? Date.now() : null,
-                raw: state.raw,
-            };
-        }
-
-        function syncActiveRun(state, topicName) {
-            const runName = buildRunName(state);
-            const sourceName = compactSourceName(state.cmd_source ?? state.cmd_source_node ?? 'Unknown');
-            const shouldStartFresh = !runtime.activeRun || runtime.activeRun.run_name !== runName || runtime.activeRun.team_name !== normalizeText(state.team_name, 'UNKNOWN') || (runtime.activeRun.completed_at !== null && state.status === 'READY');
-
-            if (shouldStartFresh) {
-                runtime.activeRun = createActiveRun(state, topicName);
-            } else {
-                runtime.activeRun.run_name = runName;
-                runtime.activeRun.display_name = buildRunLabel(state);
-                runtime.activeRun.team_name = normalizeText(state.team_name, 'UNKNOWN');
-                runtime.activeRun.cmd_source = sourceName;
-                runtime.activeRun.cmd_source_topic = normalizeText(state.cmd_source_topic, topicName);
-                runtime.activeRun.topic_name = topicName;
-                runtime.activeRun.status = state.status;
-                runtime.activeRun.elapsed_time = state.elapsed_time;
-                runtime.activeRun.penalties = state.penalties;
-                runtime.activeRun.current_wp = state.current_wp;
-                runtime.activeRun.total_wp = state.total_wp;
-                runtime.activeRun.updated_at = Date.now();
-                runtime.activeRun.raw = state.raw;
-                if (state.status === 'FINISHED') {
-                    runtime.activeRun.completed_at = runtime.activeRun.completed_at ?? Date.now();
-                } else if (state.status === 'READY') {
-                    runtime.activeRun.completed_at = null;
-                }
-            }
-
-            persistActiveRun();
-        }
-
-        function archiveActiveRunIfFinished(nextStatus) {
-            if (!runtime.activeRun || runtime.activeRun.completed_at === null || nextStatus !== 'FINISHED') {
-                return;
-            }
-
-            if (runtime.archivedRunIds.has(runtime.activeRun.id)) {
-                return;
-            }
-
-            const archivedRun = {
-                ...runtime.activeRun,
-                finished_at: new Date(runtime.activeRun.completed_at).toISOString(),
-            };
-
-            runtime.archivedRunIds.add(archivedRun.id);
-
-            runtime.leaderboard = [archivedRun, ...runtime.leaderboard.filter((run) => run.id !== archivedRun.id)]
-                .sort((left, right) => {
-                    const timeDelta = safeNumber(left.elapsed_time, 0) - safeNumber(right.elapsed_time, 0);
-                    if (Math.abs(timeDelta) > 1e-9) {
-                        return timeDelta;
-                    }
-
-                    const penaltyDelta = safeNumber(left.penalties, 0) - safeNumber(right.penalties, 0);
-                    if (Math.abs(penaltyDelta) > 1e-9) {
-                        return penaltyDelta;
-                    }
-
-                    return safeNumber(right.completed_at, 0) - safeNumber(left.completed_at, 0);
-                })
-                .slice(0, MAX_LEADERBOARD_ROWS);
-
-            persistLeaderboard();
-            persistActiveRun();
-            renderLeaderboard();
-        }
-
-        function renderActiveRun(state) {
-            const activeRun = runtime.activeRun;
-            const title = document.getElementById('ui-active-run-title');
-            const stateBadge = document.getElementById('ui-active-run-state');
-            const elapsed = document.getElementById('ui-active-run-time');
-            const penalties = document.getElementById('ui-active-run-penalties');
-            const waypoints = document.getElementById('ui-active-run-waypoints');
-
-            if (!activeRun) {
-                title.innerText = 'No active run yet';
-                stateBadge.innerText = 'IDLE';
-                stateBadge.className = `rounded-full border px-4 py-2 mono text-sm ${topicColorClass('IDLE')}`;
-                elapsed.innerText = '0.00s';
-                penalties.innerText = '0.00 cm';
-                waypoints.innerText = '0/0';
-                return;
-            }
-
-            title.innerText = activeRun.display_name || activeRun.run_name;
-            stateBadge.innerText = activeRun.status;
-            stateBadge.className = `rounded-full border px-4 py-2 mono text-sm ${topicColorClass(activeRun.status)}`;
-            elapsed.innerText = formatRunDuration(activeRun.elapsed_time);
-            penalties.innerText = formatPenalty(activeRun.penalties);
-            waypoints.innerText = formatWaypoint(activeRun.current_wp, activeRun.total_wp);
-        }
-
-        function renderLeaderboard() {
-            const board = document.getElementById('ui-leaderboard');
-            const count = document.getElementById('ui-leaderboard-count');
-
-            count.innerText = `${runtime.leaderboard.length} run${runtime.leaderboard.length === 1 ? '' : 's'}`;
-
-            if (runtime.leaderboard.length === 0) {
-                board.innerHTML = `
-                    <div class="rounded-[1.5rem] border border-dashed border-white/10 bg-white/5 p-5 text-sm text-slate-400">
-                        No saved runs yet. Finish a run and it will archive here automatically.
-                    </div>
-                `;
-                return;
-            }
-
-            board.innerHTML = runtime.leaderboard.map((run, index) => {
-                const rankPill = index === 0
-                    ? 'border-amber-400/30 bg-amber-500/10 text-amber-200'
-                    : 'border-white/10 bg-white/5 text-slate-200';
-
-                return `
-                    <article class="rounded-[1.5rem] border border-white/10 bg-slate-950/55 p-4">
-                        <div class="flex items-start justify-between gap-4">
-                            <div class="flex items-start gap-4">
-                                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${rankPill} mono text-lg font-bold">
-                                    ${index + 1}
-                                </div>
-                                <div>
-                                    <div class="text-lg font-bold text-white break-all">${escapeHtml(run.run_name || 'Unnamed run')}</div>
-                                    <div class="mt-1 text-sm text-slate-400">${escapeHtml(run.team_name || 'UNKNOWN')} · ${escapeHtml(run.cmd_source || 'Unknown source')}</div>
-                                </div>
-                            </div>
-                            <div class="text-right mono">
-                                <div class="text-xl font-bold text-emerald-300">${formatRunDuration(run.elapsed_time)}</div>
-                                <div class="text-sm text-rose-300">${formatPenalty(run.penalties)}</div>
-                            </div>
-                        </div>
-                        <div class="mt-4 flex flex-wrap gap-2 text-xs text-slate-300">
-                            <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1">${formatWaypoint(run.current_wp, run.total_wp)} waypoints</span>
-                            <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1">${escapeHtml(run.status || 'UNKNOWN')}</span>
-                            <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1">${escapeHtml(formatDateTime(run.finished_at || run.completed_at || run.updated_at))}</span>
-                        </div>
-                    </article>
-                `;
-            }).join('');
-        }
-
-        function escapeHtml(value) {
-            return String(value ?? '')
-                .replaceAll('&', '&amp;')
-                .replaceAll('<', '&lt;')
-                .replaceAll('>', '&gt;')
-                .replaceAll('"', '&quot;')
-                .replaceAll("'", '&#39;');
-        }
-
-        function renderTelemetry(state, topicName) {
-            runtime.currentState = state;
-
-            document.getElementById('ui-team').innerText = state.team_name;
-            document.getElementById('ui-time').innerText = state.elapsed_time.toFixed(2);
-            document.getElementById('ui-wp').innerText = state.current_wp;
-            document.getElementById('ui-total-wp').innerText = state.total_wp;
-            document.getElementById('ui-penalties').innerText = state.penalties.toFixed(2);
-            document.getElementById('ui-run-topic').innerText = state.cmd_source_topic || topicName;
-            document.getElementById('ui-run-source').innerText = compactSourceName(state.cmd_source);
-            updateStatusBadge(state.status, state.status);
-
-            syncActiveRun(state, topicName);
-            archiveActiveRunIfFinished(state.status);
-
-            renderActiveRun(state);
-        }
-
-        function subscribeTelemetry(topicName) {
-            const topic = new ROSLIB.Topic({
-                ros: ros,
-                name: topicName,
-                messageType: 'std_msgs/String'
-            });
-
-            topic.subscribe(function(message) {
-                const state = parseTelemetry(message);
-                if (!state) {
-                    console.warn('Received telemetry, but the payload format is not valid JSON.');
-                    return;
-                }
-                renderTelemetry(state, topicName);
-            });
-        }
-
-        function initializeDashboard() {
-            renderLeaderboard();
-            renderActiveRun({
-                status: runtime.activeRun?.status || 'IDLE',
-                display_name: runtime.activeRun?.display_name || runtime.activeRun?.run_name || 'No active run yet',
-                elapsed_time: runtime.activeRun?.elapsed_time || 0,
-                current_wp: runtime.activeRun?.current_wp || 0,
-                total_wp: runtime.activeRun?.total_wp || 0,
-                penalties: runtime.activeRun?.penalties || 0,
-            });
-
-            if (runtime.activeRun) {
-                document.getElementById('ui-run-source').innerText = compactSourceName(runtime.activeRun.cmd_source);
-                document.getElementById('ui-run-topic').innerText = runtime.activeRun.cmd_source_topic || '/omnirace_telemetry';
-            }
-        }
-
-        ros.on('connection', function() {
-            setStatus('CONNECTED', true);
-            telemetryTopics.forEach(subscribeTelemetry);
-        });
-
-        ros.on('error', function(error) {
-            console.log('Error connecting to websocket server: ', error);
-        });
-
-        ros.on('close', function() {
-            setStatus('DISCONNECTED', false);
-        });
-
-        initializeDashboard();
-    </script>
+/* ---------- start ---------- */
+for (const k of ['total', 'time', 'pen']) $('sort' + k).onclick = () => { sortBy = k; store.write('omnirace-sort', sortBy); renderBoard(); };
+$('actbtn').onclick = () => {
+  if (!(sock && connected)) return;
+  const name = prompt('Team name:', (last && last.team_name) || '');
+  if (name === null) return;                      // cancelled: do not activate
+  const team = name.trim().slice(0, 60);
+  if (team) { $('teamin').value = team; sock.send(JSON.stringify({op: 'publish', topic: '/omnirace_telemetry/set_team', msg: {data: team}})); }
+  sock.send(JSON.stringify({op: 'call_service', id: 'activate', service: '/omnirace_telemetry/activate', args: {data: true}}));
+};
+const m_running = () => last && last.state === 'STARTED';
+const bagCall = (name) => sock && connected && sock.send(JSON.stringify({op: 'call_service', id: name, service: '/omnirace_telemetry/' + name, args: {}}));
+$('bagstart').onclick = () => bagCall('start_bag');
+$('bagcheck').onclick = () => bagCall('check_bag');
+$('stopbtn').onclick = () => { if (confirm('Stop the run now? Only the waypoints reached so far will count.')) bagCall('stop_run'); };
+$('rstbtn').onclick = () => { if (!m_running() || confirm('Abort the current run?')) bagCall('reset_state'); };
+$('bagstop').onclick = () => { if (confirm('Close the rosbag now?')) bagCall('stop_bag'); };
+$('clear').onclick = () => { if (confirm('Remove all saved runs from this browser?')) { if (last) store.write('omnirace-cleared', [last.boot, last.run_id].join('|')); board = []; store.write(KEY, board); renderBoard(); } };
+document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } });
+document.fonts.ready.then(() => { dirty = true; });
+$('kpen').textContent = String(CFG.PENALTY_SECONDS);
+renderBoard(); renderRun(); connect(); requestAnimationFrame(frame);
+</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module" src="./view3d.js"></script>
 </body>
 </html>
