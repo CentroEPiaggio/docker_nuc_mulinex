@@ -16,6 +16,7 @@
     <exec_depend>launch</exec_depend>
     <exec_depend>launch_ros</exec_depend>
     <exec_depend>rclpy</exec_depend>
+    <exec_depend>omnirace_manager</exec_depend>
     <exec_depend>omni_mulinex_joystick</exec_depend>
     <exec_depend>twist_mux</exec_depend>
 
