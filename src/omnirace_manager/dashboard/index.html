@@ -30,7 +30,8 @@ h1{margin:0;font-size:clamp(22px,3vw,40px);font-weight:800;letter-spacing:.02em}
 main{flex:1;display:grid;gap:14px;padding:8px 20px 20px;min-height:0;
   grid-template-columns:minmax(280px,340px) minmax(0,1fr) minmax(280px,360px);
   grid-template-areas:"run map board"}
-@media (max-width:1100px){main{grid-template-columns:1fr;grid-template-areas:"run" "map" "board"}}
+@media (min-width:1101px){body{height:100vh}main{grid-template-rows:minmax(0,1fr)}}   /* the board scrolls inside its panel */
+@media (max-width:1100px){main{grid-template-columns:1fr;grid-template-areas:"run" "map" "board"}#rows{max-height:60vh}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
 .run{grid-area:run;display:flex;flex-direction:column;gap:14px}
 .map{grid-area:map;position:relative;padding:0;min-height:360px;overflow:hidden}
@@ -73,7 +74,7 @@ canvas,#view3d{width:100%;height:100%;display:block;position:absolute;inset:0}
 .board-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 button{font:600 12px var(--mono);color:var(--mute);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
 button:hover{color:var(--fg);border-color:var(--mute)}
-#rows{display:flex;flex-direction:column;gap:8px;overflow:auto}
+#rows{display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1;min-height:0}
 .row{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .row .rank{font:800 20px var(--mono);color:var(--mute)}
 .row:nth-child(1) .rank{color:#ca8a04}.row:nth-child(2) .rank{color:#64748b}.row:nth-child(3) .rank{color:#b45309}
@@ -137,7 +138,7 @@ const store = {
 };
 
 let last = null, lastAt = 0, connected = false;
-let trail = [], board = store.read(KEY, []);
+let lastStarted = null, trail = [], board = store.read(KEY, []);
 let dirty = true;
 
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -146,15 +147,16 @@ const compact = (s) => String(s || 'unknown').split(',').map((p) => p.trim().rep
 /* ---------- leaderboard ---------- */
 const pts = (r) => r.pen + (r.manual || 0);   // automatic penalty + points added by hand
 const score = (r) => r.time + CFG.PENALTY_SECONDS * pts(r);
-function archive(m) {
+function archive(m, aborted) {
   // The last waypoint keeps being scored while FINISHED, so the same run is updated in place.
   const id = [m.boot, m.run_id].join('|');
   const e = {id, team: compact(m.team_name), time: num(m.elapsed_time, 0), pen: num(m.penalties, 0),
-             wp: num(m.reached, 0), total: num(m.total_wp, 0), at: Date.now()};
+             wp: num(m.reached, 0), total: num(m.total_wp, 0), at: Date.now(), aborted: !!aborted};
   if (id === store.read('omnirace-cleared', '')) return;   // cleared while this run was still FINISHED
   const old = board.find((r) => r.id === id);
+  if (old && aborted) return;   // a run already archived stays as it is
   if (old) { old.pen = e.pen; old.time = e.time; if (!old.renamed) old.team = e.team; } else board.push(e);
-  board = board.slice(0, 50);
+  board = board.slice(-500);   // keep every run, the oldest go only after 500
   store.write(KEY, board);
 }
 let sortBy = store.read('omnirace-sort', 'total');   // 'total', 'time' or 'pen'
@@ -171,11 +173,11 @@ function renderBoard() {
   if (!board.length) {
     const d = document.createElement('div');
     d.className = 'empty';
-    d.textContent = 'No finished runs yet.';
+    d.textContent = 'No runs yet.';
     box.appendChild(d);
     return;
   }
-  board.slice(0, CFG.rows).forEach((r, i) => {
+  board.forEach((r, i) => {
     const row = document.createElement('div'); row.className = 'row';
     const rank = document.createElement('div'); rank.className = 'rank'; rank.textContent = String(i + 1);
     const mid = document.createElement('div');
@@ -187,7 +189,7 @@ function renderBoard() {
       r.team = v.trim().slice(0, 60); r.renamed = true; store.write(KEY, board); renderBoard();
     };
     const meta = document.createElement('div'); meta.className = 'meta';
-    meta.textContent = r.wp + '/' + r.total + ' waypoints · ' + new Date(r.at).toLocaleTimeString();
+    meta.textContent = r.wp + '/' + r.total + ' waypoints · ' + new Date(r.at).toLocaleTimeString() + (r.aborted ? ' · aborted' : '');
     mid.append(name, meta);
     const right = document.createElement('div');
     const t = document.createElement('div'); t.className = 't'; t.textContent = r.wp === r.total ? score(r).toFixed(2) + ' s' : 'void run';   // a missed waypoint voids the run
@@ -215,7 +217,9 @@ function onTelemetry(m) {
       if (trail.length > CFG.trailMax) trail.shift();
     }
   }
-  if (m.state === 'FINISHED' && m.penalties !== null && m.penalties !== undefined) { archive(m); renderBoard(); }
+  if (m.state === 'STARTED') lastStarted = m;
+  else if (m.state === 'FINISHED') { if (m.penalties !== null && m.penalties !== undefined) { archive(m); lastStarted = null; renderBoard(); } }
+  else if (lastStarted) { archive(lastStarted, true); lastStarted = null; renderBoard(); }   // run dropped (reset, robot left, no pose): keep it as a failed run
   renderRun();
   dirty = true;
 }
@@ -393,7 +397,7 @@ $('bagcheck').onclick = () => bagCall('check_bag');
 $('stopbtn').onclick = () => { if (confirm('Stop the run now? Only the waypoints reached so far will count.')) bagCall('stop_run'); };
 $('rstbtn').onclick = () => { if (!m_running() || confirm('Abort the current run?')) bagCall('reset_state'); };
 $('bagstop').onclick = () => { if (confirm('Close the rosbag now?')) bagCall('stop_bag'); };
-$('clear').onclick = () => { if (confirm('Remove all saved runs from this browser?')) { if (last) store.write('omnirace-cleared', [last.boot, last.run_id].join('|')); board = []; store.write(KEY, board); renderBoard(); } };
+$('clear').onclick = () => { if (confirm('Remove all saved runs from this browser?')) { lastStarted = null; if (last) store.write('omnirace-cleared', [last.boot, last.run_id].join('|')); board = []; store.write(KEY, board); renderBoard(); } };
 document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } });
 document.fonts.ready.then(() => { dirty = true; });
 $('kpen').textContent = String(CFG.PENALTY_SECONDS);
