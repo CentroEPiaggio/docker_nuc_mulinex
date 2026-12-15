@@ -123,8 +123,11 @@ class TelemetryNode(Node):
         if res is None:
             response.success, response.message = False, 'no answer from the controller'
             return response
-        response.success, response.message = res.success, res.message
-        if request.data and res.success:
+        # the controller refuses an activation when it is already active (joystick Y, or kept active by a node
+        # that publishes): the robot is ready all the same, so the run starts
+        already = request.data and not res.success and 'Not in Inactive mode' in res.message
+        response.success, response.message = res.success or already, res.message + (' (controller already active)' if already else '')
+        if request.data and response.success:
             with self.lock:
                 started = self.manager.activate(self.now())
             response.message += ' | run started' if started else ' | run NOT started: robot not on the start pose'
