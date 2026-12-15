@@ -33,7 +33,7 @@ def unwrap_headings(waypoints):
     return out
 
 
-def plan(waypoints, pass_radius=0.012, heading_tol=0.25, knots_dt=0.06, tau=TAU, gain=GAIN,
+def plan(waypoints, pass_radius=0.035, heading_tol=0.25, knots_dt=0.06, tau=TAU, gain=GAIN,
          limits=LIMITS, max_iter=1500, verbose=False):
     n_seg = len(waypoints) - 1
     th_wp = unwrap_headings(waypoints)
