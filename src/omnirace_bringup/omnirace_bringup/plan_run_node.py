@@ -7,6 +7,7 @@ pure delay) plus a small P correction on the pose. Differences from max_speed_no
     feedforward and the correction comes back with the pose (the stop is only after `pose_lost_stop` s);
   - the reference clock starts when the manager reports STARTED (the `activate` of the dashboard), so the
     time of the run is the one of the race; `start_on:=now` starts it at once (no manager);
+  - Y on the joystick (`joy_activate_button`) also asks the manager to start the run, so it works like the dashboard button;
   - the reference waits if the robot is far behind it (`wait_err`), it never runs away;
   - every waypoint is checked on the real pose with the reach rule of score.m and a small margin (`gate_pos`, `gate_theta`):
     if the plan gets there and the robot did not, the clock stops and the robot corrects on that waypoint
@@ -24,7 +25,9 @@ from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import Joy
 from std_msgs.msg import String
+from std_srvs.srv import SetBool
 from tf2_ros import TransformException
 from tf2_ros.buffer import Buffer
 from tf2_ros.transform_listener import TransformListener
@@ -50,6 +53,7 @@ class PlanRun(Node):
         self.declare_parameter('gate_theta', 0.28)         # rad (score.m reach: 0.3)
         self.declare_parameter('gate_margin', 0.4)         # s: late by less than this is not a problem
         self.declare_parameter('gate_timeout', 3.0)        # s: stop waiting for a waypoint after this
+        self.declare_parameter('joy_activate_button', 4)   # Y on the 8BitDo: also asks the manager to start the run (-1: off)
         self.declare_parameter('idle_zero', True)          # zero twist while waiting: the robot controller goes INACTIVE if nobody publishes
         self.declare_parameter('speed_scale', 1.0)         # < 1: same path, slower (commands and clock scaled)
         g = self.get_parameter
@@ -65,6 +69,8 @@ class PlanRun(Node):
         self.gate_pos, self.gate_theta, self.gate_timeout = g('gate_pos').value, g('gate_theta').value, g('gate_timeout').value
         self.gate_margin = g('gate_margin').value
         self.idle_zero = g('idle_zero').value
+        self.joy_btn = g('joy_activate_button').value
+        self.joy_prev = False
         self.wp_t, self.wps = d['wp_t'], d['wps']
         self.gate, self.hold_since = 1, None
         self.state = None
@@ -79,6 +85,9 @@ class PlanRun(Node):
         self.pub = self.create_publisher(Twist, '/omni_controller/twist_cmd', qos)
         if self.start_on == 'activation':
             self.create_subscription(String, '/omnirace_telemetry', self.on_tele, 10)
+            if self.joy_btn >= 0:   # the joystick activates the controller itself; here the manager is told to start the run
+                self.act_cli = self.create_client(SetBool, '/omnirace_telemetry/activate')
+                self.create_subscription(Joy, 'joy', self.on_joy, 10)
         else:
             self.t_ref = 0.0
         self.create_timer(0.02, self.loop)
@@ -98,6 +107,13 @@ class PlanRun(Node):
         elif state in ('IDLE', 'READY') and self.t_ref is not None and self.start_on == 'activation':
             self.t_ref = None        # run dropped: wait for the next activation
             self.get_logger().info('run ended: waiting for the next activation')
+
+    def on_joy(self, msg):
+        down = 0 <= self.joy_btn < len(msg.buttons) and bool(msg.buttons[self.joy_btn])
+        if down and not self.joy_prev and self.t_ref is None and self.act_cli.service_is_ready():
+            self.act_cli.call_async(SetBool.Request(data=True)).add_done_callback(
+                lambda f: self.get_logger().info(f'manager activate: {f.result().message if f.result() else "no answer"}'))
+        self.joy_prev = down
 
     def publish(self, vx=0.0, vy=0.0, w=0.0):
         m = Twist()
