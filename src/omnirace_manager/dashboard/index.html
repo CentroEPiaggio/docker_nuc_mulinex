@@ -74,6 +74,19 @@ canvas,#view3d{width:100%;height:100%;display:block;position:absolute;inset:0}
 .board-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 button{font:600 12px var(--mono);color:var(--mute);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
 button:hover{color:var(--fg);border-color:var(--mute)}
+#win{position:fixed;inset:0;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;z-index:50}
+#win[hidden]{display:none}
+#win .card{background:#fff;border-radius:18px;padding:28px 36px;max-width:min(92vw,760px);width:100%;max-height:92vh;overflow-y:auto;text-align:center}
+#win h2{margin:0 0 18px;font:800 28px var(--sans)}
+#win .podium{display:flex;align-items:flex-end;justify-content:center;gap:16px;margin-bottom:20px}
+#win .pl{flex:1;border-radius:14px 14px 0 0;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:6px}
+#win .pl svg{width:64px;height:64px}
+#win .pl b{font:800 clamp(18px,3vw,28px) var(--sans);overflow-wrap:anywhere}
+#win .pl span{font:700 14px var(--mono);color:var(--mute)}
+#win .p1{background:#fff4c2;min-height:230px}#win .p2{background:#e8edf3;min-height:190px}#win .p3{background:#f6dfcb;min-height:160px}
+#win .rest{display:flex;flex-direction:column;gap:6px;text-align:left}
+#win .rest div{display:grid;grid-template-columns:34px 1fr;gap:10px;background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:700 18px var(--sans)}
+#win .rest i{font:700 14px var(--mono);font-style:normal;color:var(--mute);align-self:center}
 #snaps{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px;max-height:30vh;overflow-y:auto}
 #snaps[hidden]{display:none}
 #snaps .sn{display:flex;align-items:center;gap:6px;font:600 12px var(--mono)}
@@ -121,8 +134,9 @@ footer{padding:0 20px 12px;color:var(--mute);font:12px var(--mono)}
     <div id="overlay"></div>
   </section>
   <aside class="panel board" aria-label="Leaderboard">
-    <div class="board-head"><div class="label">Leaderboard</div><span class="sorts"><button id="sorttotal" class="on" title="Rank by total score">total</button><button id="sorttime" title="Rank by time">time</button><button id="sortpen" title="Rank by penalty points">penalty</button></span><button id="save" title="Save the current leaderboard (kept in this browser and downloaded as a file)">save</button><button id="saved" title="Saved leaderboards: merge, replace, delete, import a file">saved</button><button id="clear" title="Remove all saved runs from this browser">clear</button></div>
+    <div class="board-head"><div class="label">Leaderboard</div><span class="sorts"><button id="sorttotal" class="on" title="Rank by total score">total</button><button id="sorttime" title="Rank by time">time</button><button id="sortpen" title="Rank by penalty points">penalty</button></span><button id="save" title="Save the current leaderboard (kept in this browser and downloaded as a file)">save</button><button id="winners" title="Final ranking of the race">winners</button><button id="saved" title="Saved leaderboards: merge, replace, delete, import a file">saved</button><button id="clear" title="Remove all saved runs from this browser">clear</button></div>
     <div id="snaps" hidden></div>
+    <div id="win" hidden><div class="card"><h2>Omnirace winners</h2><div class="podium" id="podium"></div><div class="rest" id="rest"></div><button id="winclose" style="margin-top:18px">close</button></div></div>
     <input id="snapfile" type="file" accept=".json,application/json" hidden>
     <div id="rows"></div>
   </aside>
@@ -464,6 +478,22 @@ $('save').onclick = () => {
   a.click(); URL.revokeObjectURL(a.href);
   if (!$('snaps').hidden) renderSnaps();
 };
+const WINNERS = ['31AI', 'TurboLente', 'GAGS', 'MMs', 'QP', 'Team 4'];   // final ranking of the race
+const CUP = (c) => '<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="' + c + '" d="M18 6h28v4h10v8c0 8-6 14-14 15-2 4-5 6-8 7v8h8v6H22v-6h8v-8c-3-1-6-3-8-7-8-1-14-7-14-15v-8h10V6zm-6 8v4c0 4 3 8 8 9-1-4-2-8-2-13h-6zm40 0c0 5-1 9-2 13 5-1 8-5 8-9v-4h-6z"/></svg>';
+function showWinners() {
+  const pod = $('podium'), rest = $('rest'); pod.textContent = ''; rest.textContent = '';
+  [[1, '#9aa5b1', 'p2'], [0, '#d4a017', 'p1'], [2, '#b0703c', 'p3']].forEach(([i, c, k]) => {
+    const d = document.createElement('div'); d.className = 'pl ' + k;
+    d.innerHTML = CUP(c); const n = document.createElement('b'); n.textContent = WINNERS[i];
+    const p = document.createElement('span'); p.textContent = ['1st', '2nd', '3rd'][i]; d.append(n, p);
+    pod.appendChild(d);
+  });
+  WINNERS.slice(3).forEach((t, j) => { const d = document.createElement('div'); const i = document.createElement('i'); i.textContent = (j + 4) + 'th'; d.append(i, t); rest.appendChild(d); });
+  $('win').hidden = false;
+}
+$('winners').onclick = showWinners;
+$('winclose').onclick = () => { $('win').hidden = true; };
+$('win').onclick = (e) => { if (e.target === $('win')) $('win').hidden = true; };
 $('saved').onclick = () => { const b = $('snaps'); b.hidden = !b.hidden; if (!b.hidden) renderSnaps(); };
 $('snapfile').onchange = (ev) => {
   const f = ev.target.files[0]; ev.target.value = '';
