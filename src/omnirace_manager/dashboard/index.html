@@ -82,6 +82,7 @@ button:hover{color:var(--fg);border-color:var(--mute)}
 #win .pl{flex:1;border-radius:14px 14px 0 0;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:6px}
 #win .pl svg{width:64px;height:64px}
 #win .pl b{font:800 clamp(18px,3vw,28px) var(--sans);overflow-wrap:anywhere}
+#win .pl em{font:800 clamp(16px,2.4vw,24px) var(--mono);font-style:normal}
 #win .pl span{font:700 14px var(--mono);color:var(--mute)}
 #win .p1{background:#fff4c2;min-height:230px}#win .p2{background:#e8edf3;min-height:190px}#win .p3{background:#f6dfcb;min-height:160px}
 #win .rest{display:flex;flex-direction:column;gap:6px;text-align:left}
@@ -478,17 +479,20 @@ $('save').onclick = () => {
   a.click(); URL.revokeObjectURL(a.href);
   if (!$('snaps').hidden) renderSnaps();
 };
-const WINNERS = ['31AI', 'TurboLente', 'GAGS', 'MMs', 'QP', 'Team 4'];   // final ranking of the race
+// final ranking of the race; time and penalty points: best complete run of each team, from the bags
+const WINNERS = [['31AI', 41.24, 0], ['TurboLente', 43.33, 0], ['GAGS', 43.91, 1], ['MMs', 45.55, 0], ['QP', 45.09, 0], ['Team 4', 55.20, 0]];
+const fmt = (w) => w[1].toFixed(2) + ' s' + (w[2] ? ' + ' + w[2] + ' pt' : '');
 const CUP = (c) => '<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="' + c + '" d="M18 6h28v4h10v8c0 8-6 14-14 15-2 4-5 6-8 7v8h8v6H22v-6h8v-8c-3-1-6-3-8-7-8-1-14-7-14-15v-8h10V6zm-6 8v4c0 4 3 8 8 9-1-4-2-8-2-13h-6zm40 0c0 5-1 9-2 13 5-1 8-5 8-9v-4h-6z"/></svg>';
 function showWinners() {
   const pod = $('podium'), rest = $('rest'); pod.textContent = ''; rest.textContent = '';
   [[1, '#9aa5b1', 'p2'], [0, '#d4a017', 'p1'], [2, '#b0703c', 'p3']].forEach(([i, c, k]) => {
     const d = document.createElement('div'); d.className = 'pl ' + k;
-    d.innerHTML = CUP(c); const n = document.createElement('b'); n.textContent = WINNERS[i];
-    const p = document.createElement('span'); p.textContent = ['1st', '2nd', '3rd'][i]; d.append(n, p);
+    d.innerHTML = CUP(c); const n = document.createElement('b'); n.textContent = WINNERS[i][0];
+    const tm = document.createElement('em'); tm.textContent = fmt(WINNERS[i]);
+    const p = document.createElement('span'); p.textContent = ['1st', '2nd', '3rd'][i]; d.append(tm, n, p);
     pod.appendChild(d);
   });
-  WINNERS.slice(3).forEach((t, j) => { const d = document.createElement('div'); const i = document.createElement('i'); i.textContent = (j + 4) + 'th'; d.append(i, t); rest.appendChild(d); });
+  WINNERS.slice(3).forEach((t, j) => { const d = document.createElement('div'); const i = document.createElement('i'); i.textContent = (j + 4) + 'th'; d.append(i, t[0] + '  \u00b7  ' + fmt(t)); rest.appendChild(d); });
   $('win').hidden = false;
 }
 $('winners').onclick = showWinners;
