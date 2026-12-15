@@ -101,7 +101,8 @@ def live_runs(tele):
         if not rid or m.get('state') not in ('STARTED', 'FINISHED'):
             continue
         r = runs.setdefault(rid, {'run_id': rid, 't_a': t, 't_b': t, 'live': None, 'team': m.get('team_name', ''),
-                                  't0': m['stamp'] - m['elapsed_time']})   # activation, on the TF clock
+                                  't0': m['stamp'] - m['elapsed_time'],   # activation, on the TF clock
+                                  'boot': m.get('boot')})
         r['t_b'] = t
         if m['state'] == 'FINISHED' and m.get('penalties') is not None:
             r['live'] = m
@@ -133,14 +134,15 @@ def _clock_map(tf):
 
 
 def check_bag(path, waypoints=OFFICIAL_WAYPOINTS):
-    """Returns (report text, one-line summary, verdict). Verdict: True = bag and live agree, False = they differ,
+    """Returns (report text, one-line summary, verdict, results). results: the score recomputed from the bag for each
+    run, [{run_id, boot, time, pen, wp}], so that the leaderboard can take the correct value. Verdict: True = bag and live agree, False = they differ,
     None = nothing to compare (norun, aborted run, empty bag): the summary is informational."""
     tf, cmd, tele = read_bag(path)
     if not tf or not cmd:
-        return 'no /tf (world->base_link) or no /omni_controller/twist_cmd in the bag', 'bag has no pose or commands', None
+        return 'no /tf (world->base_link) or no /omni_controller/twist_cmd in the bag', 'bag has no pose or commands', None, []
     to_stamp = _clock_map(tf)
     runs = live_runs(tele) or [{'run_id': None, 't_a': tf[0][0], 't_b': tf[-1][0], 'live': None, 'team': ''}]
-    text, lines, verdicts = [], [], []
+    text, lines, verdicts, results = [], [], [], []
     for run in runs:
         lo, hi = (run['t_a'] - PRE, run['t_b'] + POST) if run['run_id'] else (-math.inf, math.inf)
         c = [t for t in cmd if lo <= t <= hi]
@@ -153,6 +155,9 @@ def check_bag(path, waypoints=OFFICIAL_WAYPOINTS):
         res = score_m(waypoints, [r[1] for r in p], [r[2] for r in p], [r[3] for r in p], [r[4] for r in p],
                       [run['t0']] if run['run_id'] else [to_stamp(t) for t in c])   # time zero: the activation
         text.append(_format(res, f'===== {label} {run["team"]} ====='))
+        if run['run_id']:
+            results.append({'run_id': run['run_id'], 'boot': run.get('boot'), 'time': res['time'], 'pen': res['penalty'],
+                            'wp': res['reached']})
         live = run['live']
         if live is None:
             lines.append(f'{label}: no finished run to compare, bag has {res["reached"]}/{res["total"]} waypoints, '
@@ -170,7 +175,7 @@ def check_bag(path, waypoints=OFFICIAL_WAYPOINTS):
             label, 'OK' if ok else 'MISMATCH', res['time'] if res['time'] is not None else float('nan'),
             res['penalty'], live['elapsed_time'], live['penalties']))
     verdict = False if False in verdicts else (True if verdicts else None)
-    return '\n\n'.join(text), ' | '.join(lines), verdict
+    return '\n\n'.join(text), ' | '.join(lines), verdict, results
 
 
 def main(argv=None):
@@ -178,7 +183,7 @@ def main(argv=None):
     if len(argv) != 1:
         print('usage: ros2 run omnirace_manager check_bag <bag folder>')
         return 2
-    text, summary, ok = check_bag(argv[0])
+    text, summary, ok, _ = check_bag(argv[0])
     print(text)
     print('\n' + summary)
     try:

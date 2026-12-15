@@ -161,9 +161,24 @@ function archive(m, aborted) {
   if (id === store.read('omnirace-cleared', '')) return;   // cleared while this run was still FINISHED
   const old = board.find((r) => r.id === id);
   if (old && aborted) return;   // a run already archived stays as it is
+  if (old && old.fixed) return;   // the value recomputed from the bag is final
   if (old) { old.pen = e.pen; old.time = e.time; if (!old.renamed) old.team = e.team; } else board.push(e);
   board = board.slice(-500);   // keep every run, the oldest go only after 500
   store.write(KEY, board);
+}
+// The bag check recomputes each run from the recorded pose: that value replaces the live one on the board.
+let appliedCheck = '';
+function applyCheck(c) {
+  const key = c.bag + '|' + c.summary;
+  if (appliedCheck === key) return;
+  appliedCheck = key;
+  let changed = false;
+  (c.runs || []).forEach((x) => {
+    const r = board.find((b) => b.id === [x.boot, x.run_id].join('|'));
+    if (!r || x.time === null || (r.fixed && r.time === x.time && r.pen === x.pen)) return;
+    r.time = x.time; r.pen = x.pen; r.wp = x.wp; r.fixed = true; changed = true;
+  });
+  if (changed) { store.write(KEY, board); renderBoard(); }
 }
 let sortBy = store.read('omnirace-sort', 'total');   // 'total', 'time' or 'pen'
 function sortBoard() {
@@ -248,6 +263,7 @@ function renderRun() {
   $('bagcheck').disabled = !(m && m.last_bag && !m.recording && !m.checking);
   // the check of the bag that is on screen only; ok: true = agrees with the live score, false = differs, null = nothing to compare
   const chk = $('chk'), c = m && m.check && m.check.bag === m.last_bag ? m.check : null;
+  if (c) applyCheck(c);
   if (m && m.checking) { chk.textContent = 'checking the bag\u2026'; chk.className = 'chk info'; }
   else if (c) { chk.textContent = (c.ok === true ? '\u2714 ' : c.ok === false ? '\u2716 ' : '\u24d8 ') + c.summary; chk.className = 'chk ' + (c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'info'); }
   else { chk.textContent = ''; chk.className = 'chk'; }

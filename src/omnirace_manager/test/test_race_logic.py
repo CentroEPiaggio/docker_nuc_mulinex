@@ -330,5 +330,5 @@ def test_check_bag_without_a_run_is_informational(monkeypatch):
     assert cb.check_bag('x')[2] is None
     tf = [(100.0 + i * 0.01, 100.0 + i * 0.01, 0.0, 0.0, 0.0) for i in range(50)]
     monkeypatch.setattr(cb, 'read_bag', lambda path: (tf, [100.0], []))                  # robot never left, no telemetry
-    text, summary, verdict = cb.check_bag('x')
-    assert verdict is None and 'no finished run' in summary and '0/32' in summary
+    text, summary, verdict, results = cb.check_bag('x')
+    assert verdict is None and 'no finished run' in summary and '0/32' in summary and results == []

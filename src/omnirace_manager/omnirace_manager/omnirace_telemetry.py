@@ -214,12 +214,12 @@ class TelemetryNode(Node):
         path = os.path.join(self.recorder.dir, name)
         try:
             from omnirace_manager.check_bag import check_bag   # imports rosbag2_py: only when needed
-            text, summary, ok = check_bag(path)
+            text, summary, ok, runs = check_bag(path)
             with open(os.path.join(path, 'check_report.txt'), 'w') as f:
                 f.write(text + '\n\n' + summary + '\n')
         except Exception as exc:  # noqa: BLE001
-            ok, summary = None, f'check failed: {exc}'
-        self.last_check = {'bag': name, 'ok': ok, 'summary': summary}   # ok: true / false / null (nothing to compare)
+            ok, summary, runs = None, f'check failed: {exc}', []
+        self.last_check = {'bag': name, 'ok': ok, 'summary': summary, 'runs': runs}   # ok: true / false / null (nothing to compare)
         self.checking = None
         self.get_logger().info(f'check_bag: {summary}')
 
