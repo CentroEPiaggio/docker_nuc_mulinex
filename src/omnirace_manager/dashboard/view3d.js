@@ -28,23 +28,19 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(1.8, 1.0, 0); controls.maxPolarAngle = Math.PI * 0.49; controls.update();
 
 // ---- robot ----
+const robot = new THREE.Group(); scene.add(robot);
+const base = new THREE.Group(); base.position.z = WHEEL_R; robot.add(base);   // base_link
 // Deliberately simple: a box and four wheels at the real wheel positions (x +-0.235, y +-0.127, radius 0.075 m).
 const bodyMat = new THREE.MeshStandardMaterial({color: 0x2b3340, roughness: 0.55, metalness: 0.2});
 const wheelMat = new THREE.MeshStandardMaterial({color: 0x59657a, roughness: 0.7, metalness: 0.1});
-function makeCar() {
-  const car = new THREE.Group();
-  const base = new THREE.Group(); base.position.z = WHEEL_R; car.add(base);   // base_link
-  base.add(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.2, 0.06), bodyMat));
-  for (const x of [0.235, -0.235]) for (const y of [0.127, -0.127]) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.05, 32), wheelMat);
-    w.position.set(x, y, 0); base.add(w);   // cylinder axis is y: the wheel axis
-  }
-  // heading marker on the floor so the front is obvious even from far away
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 16), new THREE.MeshBasicMaterial({color: 0x0891b2}));
-  nose.rotation.z = -Math.PI / 2; nose.position.set(0.36, 0, 0.02); car.add(nose);
-  return car;
+const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.2, 0.06), bodyMat); base.add(body);
+for (const x of [0.235, -0.235]) for (const y of [0.127, -0.127]) {
+  const w = new THREE.Mesh(new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.05, 32), wheelMat);
+  w.position.set(x, y, 0); base.add(w);   // cylinder axis is y: the wheel axis
 }
-const robot = makeCar(); scene.add(robot);
+// heading marker on the floor so the front is obvious even from far away
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 16), new THREE.MeshBasicMaterial({color: 0x0891b2}));
+nose.rotation.z = -Math.PI / 2; nose.position.set(0.36, 0, 0.02); robot.add(nose);
 
 // ---- course ----
 const course = new THREE.Group(); scene.add(course);
@@ -121,41 +117,3 @@ function frame() {
 }
 frame();
 if (localStorage.getItem('omnirace-view') !== '"2d"') window.OMNI.setMode('3d');
-
-// ---- winners window: the winning run replayed with the car, on its azure path ----
-let win = null;
-window.OMNI.winShow = (run, wps) => {
-  const el = document.getElementById('win3d');
-  if (!win) {
-    const r = new THREE.WebGLRenderer({antialias: true}); r.setPixelRatio(window.devicePixelRatio || 1); r.setClearColor(0xf7f9fc);
-    el.hidden = false; el.appendChild(r.domElement);
-    document.getElementById('pathsvg').style.display = 'none';   // the flat drawing stays only as a fallback
-    const sc = new THREE.Scene();
-    sc.add(new THREE.HemisphereLight(0xffffff, 0xc9d3e0, 1.0));
-    const sn = new THREE.DirectionalLight(0xffffff, 1.6); sn.position.set(-2, -3, 5); sc.add(sn);
-    const gr = new THREE.GridHelper(8, 16, 0xaebacb, 0xdbe2ec); gr.rotation.x = Math.PI / 2; gr.position.set(1.8, 1.0, 0); sc.add(gr);
-    const cam = new THREE.PerspectiveCamera(40, 4.2 / 2.9, 0.05, 60);
-    cam.position.set(1.8, -0.9, 5.2);
-    const ctl = new OrbitControls(cam, r.domElement); ctl.target.set(1.8, 1.0, 0); ctl.maxPolarAngle = Math.PI * 0.49; ctl.update();
-    const path = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run.p.filter((_, i) => i % 3 === 0).map((q) => new THREE.Vector3(q[0], q[1], 0.02))), 600, 0.018, 6), new THREE.MeshBasicMaterial({color: 0x0ea5e9}));
-    sc.add(path);
-    wps.forEach((w, i) => {
-      const d = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), new THREE.MeshBasicMaterial({color: 0x94a3b8})); d.position.set(w[0], w[1], 0.008); sc.add(d);
-      const t = label(i + 1); t.position.set(w[0] + 0.07, w[1] + 0.07, 0.2); sc.add(t);
-    });
-    const car = makeCar(); sc.add(car);
-    win = {r, sc, cam, ctl, car, t0: performance.now()};
-    const loop = () => {
-      requestAnimationFrame(loop);
-      if (document.getElementById('win').hidden) return;
-      const w = el.clientWidth, h = el.clientHeight;
-      if (w && h && (win.w !== w || win.h !== h)) { win.w = w; win.h = h; r.setSize(w, h, false); r.domElement.style.width = w + 'px'; r.domElement.style.height = h + 'px'; }
-      const n = run.p.length, k = ((performance.now() - win.t0) / 1000 / run.dt) % (n + 40);   // 40 samples (~2 s) rest at the end, then replay
-      const q = run.p[Math.min(Math.floor(k), n - 1)];
-      car.position.set(q[0], q[1], 0); car.rotation.z = q[2];
-      ctl.update(); r.render(sc, cam);
-    };
-    loop();
-  }
-  win.t0 = performance.now();
-};
